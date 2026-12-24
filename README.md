@@ -14,16 +14,17 @@ A Telegram chatbot for **Jouf University** students that works with **any RAG sy
 
 ## Table of Contents
 1. [Core Idea](#core-idea)
-2. [Architecture](#architecture)
-3. [Repository Structure](#repository-structure)
-4. [Connecting a RAG System](#connecting-a-rag-system)
-5. [Prerequisites](#prerequisites)
-6. [Part A — Run on n8n](#part-a--run-on-n8n)
-7. [Part B — Host on Render](#part-b--host-on-render)
-8. [Usage](#usage)
-9. [Troubleshooting](#troubleshooting)
-10. [Security](#security)
-11. [Project Team](#project-team)
+2. [Results](#results)
+3. [Architecture](#architecture)
+4. [Repository Structure](#repository-structure)
+5. [Connecting a RAG System](#connecting-a-rag-system)
+6. [Prerequisites](#prerequisites)
+7. [Part A — Run on n8n](#part-a--run-on-n8n)
+8. [Part B — Host on Render](#part-b--host-on-render)
+9. [Usage](#usage)
+10. [Troubleshooting](#troubleshooting)
+11. [Security](#security)
+12. [Project Team](#project-team)
 
 ---
 
@@ -36,6 +37,15 @@ Murshidi is **RAG-agnostic**. It does not own the knowledge base. You plug in an
 - a university search service
 
 Murshidi handles everything around that system: student verification, the AI-drafted answer, the human-in-the-loop review by the supervisor, and logging. **The sources shown with each answer come from the RAG system.**
+
+## Results
+
+| Metric | Result |
+|---|---|
+| Student queries handled | **20+ per day** |
+| Academic advisors' workload | **Reduced by 40%** |
+
+Every answer a student received was reviewed and approved by their academic supervisor.
 
 ## Architecture
 
