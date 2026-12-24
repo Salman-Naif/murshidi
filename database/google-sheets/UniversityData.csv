@@ -1,0 +1,4 @@
+﻿phone,user_id,name,supervisor_id,national_id,Major,College,role
+966500000001,90000001,د. مشرف تجريبي,,1000000001,Software Engineering,Computer and Information Sciences,supervisor
+966500000002,20230001,طالب تجريبي أول,90000001,1000000002,Software Engineering,Computer and Information Sciences,student
+966500000003,20230002,طالب تجريبي ثاني,90000001,1000000003,Computer Science,Computer and Information Sciences,student

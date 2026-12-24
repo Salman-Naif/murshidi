@@ -1,0 +1,63 @@
+# Render Blueprint — n8n + PostgreSQL (n8n's own storage)
+# Render → New → Blueprint → select this repo.
+# Values marked "sync: false" are entered in the Render dashboard (never in git).
+
+databases:
+  - name: murshidi-db
+    databaseName: murshidi
+    user: murshidi
+    plan: free          # expires after 30 days — use a paid plan for production
+    region: frankfurt
+    postgresMajorVersion: "16"
+
+services:
+  - type: web
+    name: murshidi-n8n
+    runtime: image
+    image:
+      url: docker.io/n8nio/n8n:1.123.112
+    plan: starter       # free instances sleep and break polling triggers
+    region: frankfurt
+    envVars:
+      - key: DB_TYPE
+        value: postgresdb
+      - key: DB_POSTGRESDB_HOST
+        fromDatabase:
+          name: murshidi-db
+          property: host
+      - key: DB_POSTGRESDB_PORT
+        fromDatabase:
+          name: murshidi-db
+          property: port
+      - key: DB_POSTGRESDB_DATABASE
+        fromDatabase:
+          name: murshidi-db
+          property: database
+      - key: DB_POSTGRESDB_USER
+        fromDatabase:
+          name: murshidi-db
+          property: user
+      - key: DB_POSTGRESDB_PASSWORD
+        fromDatabase:
+          name: murshidi-db
+          property: password
+      - key: DB_POSTGRESDB_SCHEMA
+        value: n8n
+      - key: N8N_ENCRYPTION_KEY
+        generateValue: true
+      - key: N8N_PORT
+        value: "5678"
+      - key: PORT
+        value: "5678"
+      - key: N8N_PROTOCOL
+        value: https
+      - key: GENERIC_TIMEZONE
+        value: Asia/Riyadh
+      - key: N8N_BLOCK_ENV_ACCESS_IN_NODE
+        value: "false"
+      - key: WEBHOOK_URL            # https://murshidi-n8n.onrender.com/
+        sync: false
+      - key: GOOGLE_SHEET_ID
+        sync: false
+      - key: RAG_SEARCH_URL
+        sync: false

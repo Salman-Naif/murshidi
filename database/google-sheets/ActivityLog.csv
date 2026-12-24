@@ -1,0 +1,3 @@
+﻿timestamp,action,user_id,status,details,duration_ms,search_query,is_regenerate,rate
+2025-10-02T09:00:00.000Z,search_query,20230001,success,Question: كم الحد الأعلى للساعات... | Results: 8,0,,,
+2025-10-02T09:05:00.000Z,supervisor_approved,111111111,success,Approval ID: APR_1700000000000_demo00001,0,,false,

@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+*.key
+*service-account*.json
+credentials*.json
+.n8n/
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store

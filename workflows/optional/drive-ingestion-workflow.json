@@ -1,0 +1,969 @@
+{
+  "name": "Murshidi - Optional Drive Ingestion (ChromaDB server)",
+  "nodes": [
+    {
+      "parameters": {
+        "chatId": "={{ $env.ADMIN_TELEGRAM_CHAT_ID }}",
+        "text": "=📁 تم رفع الملف بنجاح ✅\n\n📄 الاسم: {{ String($('تحليل نوع الملف').all().filter(f => f.json.isSupported).map(f => f.json.file_name).join('، ') ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}\n📂 النوع: {{$('تحليل نوع الملف').first().json.fileType || 'غير محدد'}}\n\n🕒 الوقت: {{$now.toLocaleString('ar-SA', { dateStyle: 'medium', timeStyle: 'medium' })}}  {{$now.toLocaleString({ timeStyle: 'medium' })}}\n",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        784,
+        -1952
+      ],
+      "id": "89b65ec4-54dd-4a8e-965c-6f730c1157fd",
+      "name": "Notify Upload Success",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Admin Bot"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.ADMIN_TELEGRAM_CHAT_ID }}",
+        "text": "=❌ ملف غير مدعوم\n\nالملف: {{ String($json.file_name ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}\nالنوع: {{ $json.fileType }}\n\nالأنواع المدعومة:\n- PDF\n- TXT\n- Google Docs\n\n💡 ملفات Word: افتحها في Google Drive ثم File → Save as Google Docs.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -3520,
+        -1488
+      ],
+      "id": "ff10a7a8-270a-4133-b12d-6e7217290cd3",
+      "name": "Send Unsupported Notification",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Admin Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.ADMIN_TELEGRAM_CHAT_ID }}",
+        "text": "=⚠️ فشل استخراج المحتوى\n\nالملف: {{ String($json.file_name ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}\nالسبب: {{ String($json.reason ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}\n\nيرجى التحقق من الملف (قد يكون PDF ممسوحاً ضوئياً بدون نص).",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1600,
+        -1472
+      ],
+      "id": "3a3731dc-6ae9-4b51-bd06-8db5df45a179",
+      "name": "Send Validation Error1",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Admin Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "event": "fileUpdated",
+        "options": {}
+      },
+      "id": "b2714028-bfb5-42d3-b6b3-1459c8892b87",
+      "name": "مشغل قوقل درايف (ملف محدّث)",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -4688,
+        -1888
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "return $input.all().filter(i => {\n  const n = String(i.json.name || '').toLowerCase();\n  return !(n.startsWith('~') || n.includes('_processed'));\n});",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "810f504d-81b4-4816-8792-11f297b052e6",
+      "name": "فلترة الملفات المؤقتة",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -4096,
+        -1760
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "try {\n  // Get file info safely\n  const fileInfo = $input.item.json;\n  const fileName = fileInfo.name || fileInfo.file_name || '';\n  const mimeType = fileInfo.mimeType || fileInfo.mime_type || '';\n  \n  // Extract file extension\n  let fileType = 'unknown';\n  if (mimeType === 'application/vnd.google-apps.document') fileType = 'gdoc';\n  const nameParts = fileName.split('.');\n  \n  if (nameParts.length > 1) {\n    const ext = nameParts[nameParts.length - 1].toLowerCase();\n    \n    // Map extensions\n    if (ext === 'pdf') fileType = 'pdf';\n    else if (ext === 'docx') fileType = 'docx';\n    else if (ext === 'doc') fileType = 'doc';\n    else if (ext === 'txt') fileType = 'txt';\n    else if (ext === 'pptx') fileType = 'pptx';\n  }\n  \n  // Alternative: check MIME type\n  if (fileType === 'unknown' && mimeType) {\n    if (mimeType.includes('pdf')) fileType = 'pdf';\n    else if (mimeType.includes('wordprocessingml') || mimeType.includes('msword')) fileType = 'docx';\n    else if (mimeType.includes('text')) fileType = 'txt';\n    else if (mimeType.includes('presentation')) fileType = 'pptx';\n  }\n  \n  const supportedTypes = ['pdf', 'txt', 'gdoc'];\n  const isSupported = supportedTypes.includes(fileType);\n  \n  return {\n    json: {\n      file_id: fileInfo.id || 'unknown',\n      file_name: fileName,\n      fileType: fileType,\n      mimeType: mimeType,\n      isSupported: isSupported,\n      message: isSupported ? 'Supported' : 'Not Supported'\n    }\n  };\n} catch (error) {\n  return {\n    json: {\n      error: error.message,\n      fileType: 'unknown',\n      isSupported: false\n    }\n  };\n}\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "df034bf2-b2dc-4145-b6fd-f7701456abeb",
+      "name": "تحليل نوع الملف",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -3872,
+        -1760
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.fileType }}",
+              "operation": "regex",
+              "value2": "^(pdf|txt|gdoc)$"
+            }
+          ]
+        }
+      },
+      "id": "a4285393-f3cd-43a4-9b7e-87c7608ddcd0",
+      "name": "تحقق النوع مدعوم؟",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -3648,
+        -1760
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "const t = $json.fileType;\nreturn { json: {\n  file_id: $json.file_id,\n  file_name: $json.file_name,\n  fileType: t,\n  needsExport: t === 'gdoc' // Google Docs تُصدَّر كنص، و PDF/TXT تُحمَّل خام\n}};",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "b30dbc48-33b7-4c3f-af5b-6282f7c743a3",
+      "name": "تحديد الحاجة للتصدير كنص",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -3456,
+        -1760
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "download",
+        "fileId": "={{ $json.file_id }}",
+        "options": {
+          "googleFileConversion": {
+            "conversion": {
+              "docsToFormat": "text/plain"
+            }
+          }
+        }
+      },
+      "id": "699a76f8-7dea-422e-8f17-854e7c39af3f",
+      "name": "A-تصدير Google Doc كنص",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [
+        -2832,
+        -1904
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.file_id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "4520ea64-5564-4467-a35d-5e47125f4b0e",
+      "name": "B-تحميل خام (PDF/TXT)",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 1,
+      "position": [
+        -3088,
+        -1584
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "options": {}
+      },
+      "id": "44d8d4ff-0612-4981-a290-cd00d6811059",
+      "name": "B-PDF → استخراج نص",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -2624,
+        -1680
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {
+          "encoding": "utf8"
+        }
+      },
+      "id": "c33bf941-67f6-4524-8b43-ed805b756503",
+      "name": "B-TXT → استخراج نص",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        -2624,
+        -1536
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "return { json: {\n  file_id: $('تحليل نوع الملف').item.json.file_id,\n  file_name: $('تحليل نوع الملف').item.json.file_name,\n  text: String($json.text ?? $json.data ?? '')\n}};",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "acf7a318-e508-477d-b07f-89c8d21cb10c",
+      "name": "B-تطبيع النص",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -2432,
+        -1536
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "const t = String($json.text || '').trim();\nif (t.length < 200) {\n  return { json: { valid: false, reason: `محتوى قصير جداً (${t.length} حرف، الحد الأدنى 200)`, file_name: $json.file_name } };\n}\nreturn { json: { valid: true, text: t, file_id: $json.file_id, file_name: $json.file_name } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "f6289160-dbaf-4227-a07e-195d3459ac12",
+      "name": "تحقق جودة المحتوى",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -2032,
+        -1712
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "// توحيد مخرجات OpenRouter Embeddings\nconst chunk = $('(Chunks)').item.json;\nconst response = $input.item.json;\n\n// OpenRouter يرجع الـ embedding في data[0].embedding\nlet emb = [];\n\nif (response.data && response.data[0] && response.data[0].embedding) {\n    emb = response.data[0].embedding;\n    console.log(`✅ Embedding extracted: ${emb.length} dimensions`);\n} else if (response.embedding) {\n    // Fallback للهيكل القديم (Gemini)\n    emb = response.embedding.values || response.embedding || [];\n    console.log(`✅ Embedding from legacy format: ${emb.length} dimensions`);\n}\n\nif (emb.length === 0) {\n    console.error('❌ No embedding found in response');\n    console.log('Response structure:', JSON.stringify(response).substring(0, 500));\n}\n\nreturn {\n  json: {\n    file_id: chunk.file_id,\n    source: chunk.source,\n    chunk_index: chunk.chunk_index,\n    text: chunk.text,\n    embedding: emb\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "3cf88d48-1f40-47e6-baa4-607bf0e23eaa",
+      "name": "توحيد مخرجات التضمين",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -1152,
+        -1872
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "return {\n  json: {\n    id: `${$json.file_id || 'unknown'}_${$json.chunk_index}`,\n    document: $json.text,\n    embedding: $json.embedding,\n    metadata: {\n      source: $json.source || null,\n      file_id: $json.file_id || null,\n      chunk_index: $json.chunk_index,\n      lang: 'ar'\n    }\n  }\n};\n",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "71e151c8-c136-4117-9e4a-2fa650722c6f",
+      "name": "بناء المتجه والميتا",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -928,
+        -1872
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "// حذف المقاطع المكررة داخل نفس التشغيل فقط\nconst seen = new Set();\nreturn $input.all().filter(i => {\n  const key = String(i.json.document || '');\n  if (seen.has(key)) return false;\n  seen.add(key);\n  return true;\n});",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "8d510c76-b92f-43f4-ae4d-2486a08936d8",
+      "name": "منع التكرار (اختياري)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -704,
+        -1872
+      ]
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "// تجهيز المتجهات وتقسيمها إلى دفعات (كل دفعة = طلب رفع واحد)\nconst BATCH_SIZE = 32;\n\nconst vectors = $input.all()\n  .map(i => i.json)\n  .filter(j => Array.isArray(j.embedding) && j.embedding.length > 0)\n  .map(j => {\n    const metadata = {};\n    for (const [k, v] of Object.entries(j.metadata || {})) {\n      if (v === null || v === undefined || v === '') continue;\n      if (Array.isArray(v)) { if (v.length === 1) metadata[k] = v[0]; else if (v.length > 1) metadata[k] = v; continue; }\n      metadata[k] = v;\n    }\n    if (!metadata.text_excerpt && j.document) metadata.text_excerpt = String(j.document).slice(0, 400);\n    metadata.source = metadata.source || j.id || 'unknown';\n    metadata.file_id = metadata.file_id || (j.id ? j.id.split('_')[0] : 'unknown');\n    metadata.lang = metadata.lang || 'ar';\n    return { id: j.id, values: j.embedding, document: j.document, metadata };\n  });\n\nconst out = [];\nfor (let i = 0; i < vectors.length; i += BATCH_SIZE) {\n  out.push({ json: { vectors: vectors.slice(i, i + BATCH_SIZE) } });\n}\nreturn out;",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "fe77a8e5-ee67-4b5c-bc4a-780e4cf95bc0",
+      "name": "تحضير حمولة الرفع (Jouf Payload)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -272,
+        -1872
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "fdee0434-4881-4d52-a63e-09a126afdb4f",
+              "leftValue": "={{ $json.needsExport }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -3248,
+        -1760
+      ],
+      "id": "cba243c9-f6ad-437b-8ec9-7d5d209d4cd5",
+      "name": "IF: يحتاج تصدير؟"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('تحليل نوع الملف').item.json.fileType }}",
+                    "rightValue": "pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "f77603e5-cd62-4b59-95f1-9f5216530c95"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7c234770-9328-475a-9887-78bb2a0916d6",
+                    "leftValue": "={{ $('تحليل نوع الملف').item.json.fileType }}",
+                    "rightValue": "txt",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "txt"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        -2912,
+        -1584
+      ],
+      "id": "d6976e7b-b3c5-4b89-a7a1-d4fe4fb4a3cf",
+      "name": "B-توجيه حسب النوع"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f11fdb03-f1d7-4300-ba9d-4a314629616c",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1856,
+        -1712
+      ],
+      "id": "b5342f05-b9a6-4d34-97f2-b544039d8243",
+      "name": "IF: صالح؟"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RAG_INGEST_URL }}",
+        "sendHeaders": false,
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        256,
+        -1872
+      ],
+      "id": "9e33716a-edda-4d13-9719-ef90931a357d",
+      "name": "رفع المتجهات إلى السيرفر",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "RAG API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/embeddings",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "HTTP-Referer",
+              "value": "https://jouf-university-bot.com"
+            },
+            {
+              "name": "X-Title",
+              "value": "Jouf Academic Bot"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $env.EMBEDDING_MODEL || 'qwen/qwen3-embedding-4b', input: $json.text }) }}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -1376,
+        -1872
+      ],
+      "id": "2884c874-b433-4c46-a7f8-248b16d9e395",
+      "name": "Generate Embedding (OpenRouter)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "OpenRouter API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8b90ae4d-8c9e-4570-baa6-c802fa888c9a",
+              "leftValue": "={{ $json.success }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        464,
+        -1872
+      ],
+      "id": "0fe21b6f-3872-4fc7-97da-9f44fa20a563",
+      "name": "make sure its up"
+    },
+    {
+      "parameters": {
+        "language": "javascript",
+        "jsCode": "// تقطيع النص: 900 حرف مع تداخل 90\nconst SIZE = 900, OVERLAP = 90, STEP = SIZE - OVERLAP;\nconst out = [];\n\nfor (const item of $input.all()) {\n  const text = String(item.json.text || '')\n    .replace(/\\r/g, '')\n    .replace(/[ \\t]+/g, ' ')\n    .replace(/\\n{3,}/g, '\\n\\n')\n    .trim();\n\n  for (let i = 0, idx = 0; i < text.length; i += STEP, idx++) {\n    const chunk = text.slice(i, i + SIZE).trim();\n    if (chunk.length < 30) continue;\n    out.push({ json: { text: chunk, chunk_index: idx, file_id: item.json.file_id, source: item.json.file_name } });\n  }\n}\n\nreturn out;",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "5345925f-d564-413b-af28-44b2e22fde9e",
+      "name": "(Chunks)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        -1584,
+        -1872
+      ]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_DRIVE_FOLDER_ID",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "f8fcd7c0-d828-4b20-9287-1571416ce8a3",
+      "name": "مشغل قوقل درايف (ملف جديد)",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        -4672,
+        -1600
+      ],
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "name": "Google Drive OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.ADMIN_TELEGRAM_CHAT_ID }}",
+        "text": "=❌ فشل رفع ملف إلى نظام RAG\n\nالملف: {{ String($('تحليل نوع الملف').all().filter(f => f.json.isSupported).map(f => f.json.file_name).join('، ') ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}\nالسبب: {{ String($json.error?.message ?? $json.error ?? 'لم يُرجع الخادم success: true' ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        688,
+        -1680
+      ],
+      "id": "99e26321-276e-4cbc-841d-e9837c45ce28",
+      "name": "Notify Upload Failed",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Admin Bot"
+        }
+      },
+      "executeOnce": true
+    }
+  ],
+  "connections": {
+    "فلترة الملفات المؤقتة": {
+      "main": [
+        [
+          {
+            "node": "تحليل نوع الملف",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "تحليل نوع الملف": {
+      "main": [
+        [
+          {
+            "node": "تحقق النوع مدعوم؟",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "تحقق النوع مدعوم؟": {
+      "main": [
+        [
+          {
+            "node": "تحديد الحاجة للتصدير كنص",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Unsupported Notification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "تحديد الحاجة للتصدير كنص": {
+      "main": [
+        [
+          {
+            "node": "IF: يحتاج تصدير؟",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B-تحميل خام (PDF/TXT)": {
+      "main": [
+        [
+          {
+            "node": "B-توجيه حسب النوع",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: يحتاج تصدير؟": {
+      "main": [
+        [
+          {
+            "node": "A-تصدير Google Doc كنص",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "B-تحميل خام (PDF/TXT)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B-توجيه حسب النوع": {
+      "main": [
+        [
+          {
+            "node": "B-PDF → استخراج نص",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "B-TXT → استخراج نص",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B-تطبيع النص": {
+      "main": [
+        [
+          {
+            "node": "تحقق جودة المحتوى",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B-PDF → استخراج نص": {
+      "main": [
+        [
+          {
+            "node": "B-تطبيع النص",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "B-TXT → استخراج نص": {
+      "main": [
+        [
+          {
+            "node": "B-تطبيع النص",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "تحقق جودة المحتوى": {
+      "main": [
+        [
+          {
+            "node": "IF: صالح؟",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: صالح؟": {
+      "main": [
+        [
+          {
+            "node": "(Chunks)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Validation Error1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "توحيد مخرجات التضمين": {
+      "main": [
+        [
+          {
+            "node": "بناء المتجه والميتا",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "بناء المتجه والميتا": {
+      "main": [
+        [
+          {
+            "node": "منع التكرار (اختياري)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "منع التكرار (اختياري)": {
+      "main": [
+        [
+          {
+            "node": "تحضير حمولة الرفع (Jouf Payload)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "تحضير حمولة الرفع (Jouf Payload)": {
+      "main": [
+        [
+          {
+            "node": "رفع المتجهات إلى السيرفر",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "رفع المتجهات إلى السيرفر": {
+      "main": [
+        [
+          {
+            "node": "make sure its up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Upload Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "make sure its up": {
+      "main": [
+        [
+          {
+            "node": "Notify Upload Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Upload Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "(Chunks)": {
+      "main": [
+        [
+          {
+            "node": "Generate Embedding (OpenRouter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "مشغل قوقل درايف (ملف محدّث)": {
+      "main": [
+        [
+          {
+            "node": "فلترة الملفات المؤقتة",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "مشغل قوقل درايف (ملف جديد)": {
+      "main": [
+        [
+          {
+            "node": "فلترة الملفات المؤقتة",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "A-تصدير Google Doc كنص": {
+      "main": [
+        [
+          {
+            "node": "B-TXT → استخراج نص",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Embedding (OpenRouter)": {
+      "main": [
+        [
+          {
+            "node": "توحيد مخرجات التضمين",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Upload Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Riyadh"
+  }
+}

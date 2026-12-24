@@ -1,0 +1,3834 @@
+{
+  "name": "Murshidi - Academic Advising Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Users",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "telegram_id",
+              "lookupValue": "={{ $json.message.from.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -2416,
+        1552
+      ],
+      "id": "fc54c006-73d9-447a-814e-807c1d47aed8",
+      "name": "Find User",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -2704,
+        1552
+      ],
+      "id": "e8aec54f-ec02-46d7-9458-62969176a45c",
+      "name": "Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Message').item.json.message.from.id }}",
+        "text": "مرحباً بك! 👋\nللتسجيل في النظام، يرجى إرسال بياناتك بالصيغة التالية\n\nالرقم الجامعي: xxxxxxxx\nرقم الهوية: xxxxxxxxxx\nرقم الجوال: 05 او 9665\nمثال :\nالرقم الجامعي: 20230001\nرقم الهوية: 1234567890\nرقم الجوال: 966551111111",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -1264,
+        1984
+      ],
+      "id": "30befa17-bf93-428c-93f2-548d86511a64",
+      "name": "Request Registration",
+      "executeOnce": false,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare Registration Error Log').item.json.telegram_id }}",
+        "text": "={{ String($('Prepare Registration Error Log').item.json.error ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        464,
+        2224
+      ],
+      "id": "669c5f81-0481-4ca9-bc91-40ea635c6ece",
+      "name": "Format Error Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "UniversityData",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "user_id",
+              "lookupValue": "={{ $('Extract Registration Data').item.json.user_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        192,
+        1856
+      ],
+      "id": "6e51edf4-4a56-46fc-8815-691ab7c2deb2",
+      "name": "Verify University Data",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compare Data - fixed\n\nconst NODE_NAME = \"Compare Data\";\n\ntry {\n  console.log(`🔄 [${NODE_NAME}] Starting execution...`);\n  \n  const inputData = $('Extract Registration Data')?.item?.json;\n  const universityData = $('Verify University Data')?.item?.json || {};\n  \n  if (!inputData) {\n    throw new Error(\"No input data from Extract Registration Data\");\n  }\n  \n  if (!inputData.telegram_id) {\n    throw new Error(\"Missing telegram_id in input data\");\n  }\n  \n  // التحقق من وجود بيانات جامعية\n  if (!universityData.user_id || universityData.user_id === '') {\n    console.warn(`⚠️ University data not found for: ${inputData.user_id}`);\n    \n    return {\n      json: {\n        verified: false,\n        telegram_id: inputData.telegram_id,\n        error: `الرقم الجامعي ${inputData.user_id || ''} غير موجود في سجلات الجامعة. يرجى التواصل مع إدارة الجامعة للتحقق.`\n      }\n    };\n  }\n  \n  // دالة للتطبيع\n  const normalize = v => (v === null || v === undefined) ? '' : String(v).trim();\n  \n  const userIdMatch = normalize(inputData.user_id) === normalize(universityData.user_id);\n  const nationalIdMatch = normalize(inputData.national_id) === normalize(universityData.national_id);\n  // 05xxxxxxxx و 9665xxxxxxxx تعتبر نفس الرقم\n  const normalizePhone = v => { let p = normalize(v).replace(/\\D/g, ''); if (p.startsWith('05')) p = '966' + p.slice(1); return p; };\n  const phoneMatch = normalizePhone(inputData.phone) === normalizePhone(universityData.phone);\n  \n  console.log(`🔍 Verification results:`);\n  console.log(`   User ID: ${userIdMatch ? '✓' : '✗'}`);\n  console.log(`   National ID: ${nationalIdMatch ? '✓' : '✗'}`);\n  console.log(`   Phone: ${phoneMatch ? '✓' : '✗'}`);\n  \n  if (userIdMatch && nationalIdMatch && phoneMatch) {\n    console.log(`✅ [${NODE_NAME}] All data verified successfully`);\n    \n    return {\n      json: {\n        verified: true,\n        telegram_id: inputData.telegram_id,\n        user_id: normalize(universityData.user_id),\n        national_id: normalize(universityData.national_id),\n        phone: normalize(universityData.phone),\n        name: universityData.name || '',\n        role: universityData.role || 'student',\n        supervisor_id: universityData.supervisor_id || '',\n        major: String(universityData.Major || universityData['Major '] || '').trim(),\n        college: universityData.College || '',\n        registration_date: new Date().toISOString(),\n        status: \"active\"\n      }\n    };\n  } else {\n    let errorDetails = \"البينات التالية غير مطابقة:\\n\";\n    if (!nationalIdMatch) errorDetails += \"- رقم الهوية\\n\";\n    if (!phoneMatch) errorDetails += \"- رقم الجوال\\n\";\n    if (!userIdMatch) errorDetails += \"- الرقم الجامعي\\n\";\n    \n    console.warn(`⚠️ [${NODE_NAME}] Verification failed`);\n    \n    return {\n      json: {\n        verified: false,\n        telegram_id: inputData.telegram_id,\n        error: `${errorDetails}\\nيرجى التحقق من البيانات والمحاولة مرة أخرى.`\n      }\n    };\n  }\n  \n} catch (error) {\n  console.error(`❌ [${NODE_NAME}] Error:`, error.message);\n  \n  return {\n    json: {\n      verified: false,\n      telegram_id: $input.item.json?.telegram_id || '',\n      error: `حدث خطأ في التحقق من البيانات: ${error.message}`\n    }\n  };\n}\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        1856
+      ],
+      "id": "44dba286-5f54-408c-a7ef-8e4cc1711226",
+      "name": "Compare Data"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.verified }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "ee365988-6444-4371-8bbe-554b37c57a06"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "تحقق ناجح"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "dab43a26-424e-409a-a448-5f55098d1054",
+                    "leftValue": "={{ $json.verified }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "false",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "تحقق فاشل"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        640,
+        1856
+      ],
+      "id": "899786cc-0a56-4c31-8a1f-4fe7a6cb1319",
+      "name": "Verification Result Switch"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Users",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "telegram_id": "={{$json.telegram_id}}",
+            "user_id": "={{$json.user_id}}",
+            "phone": "={{$json.phone}}",
+            "role": "={{$json.role}}",
+            "supervisor_id": "={{$json.supervisor_id}}",
+            "registration_date": "={{$json.registration_date}}",
+            "status": "={{$json.status}}",
+            "name": "={{$json.name}}",
+            "national_id": "={{ $json.national_id }}",
+            "Major": "={{ $json.major }}",
+            "College": "={{ $json.college }}"
+          },
+          "matchingColumns": [
+            "user_id"
+          ],
+          "schema": [
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "role",
+              "displayName": "role",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "supervisor_id",
+              "displayName": "supervisor_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Major",
+              "displayName": "Major",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "College",
+              "displayName": "College",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "telegram_id",
+              "displayName": "telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "national_id",
+              "displayName": "national_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "registration_date",
+              "displayName": "registration_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        848,
+        1760
+      ],
+      "id": "c658d475-027d-4c25-8930-e1c0227a64e8",
+      "name": "Save User",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_id }}",
+        "text": "= ! ✅ تم التسجيل بنجاح\n👋 {{ String($json.name ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }} مرحباً\n {{ $json.role }}  : الدور\n🤖 يمكنك الآن البدء بطرح أسئلتك، وسأكون سعيداً بمساعدتك",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1056,
+        1760
+      ],
+      "id": "9f18c0b0-afd3-4aef-97d8-39b348fb5e98",
+      "name": "Success Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_id }}",
+        "text": "={{ String($json.error ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        912,
+        2384
+      ],
+      "id": "339a2a16-d406-4d4d-8ed2-fd18e20ef389",
+      "name": "Verification Error Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $('Message').item.json.message || {};\nconst userData = $('Find User').item.json || {};\n\nreturn {\n  json: {\n    telegram_id: msg.from?.id,\n    question: String(msg.text || '').trim(),\n    user_id: userData.user_id,\n    role: userData.role,\n    supervisor_id: userData.supervisor_id,\n    name: userData.name || '',\n    department: userData.Major || ''\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        1760
+      ],
+      "id": "c49d357b-1ece-4f68-99ff-5e34fde501eb",
+      "name": "Extract Question"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// Prepare Context - Gets data from build context\n// ============================================\n\nconst contextData = $input.item.json || {};\n\n// Check if we have context\nconst hasContext = contextData.has_context === true && \n                   contextData.result_count > 0 &&\n                   contextData.context && \n                   contextData.context.length > 50;\n\nif (!hasContext) {\n    console.log(\"⚠️ No valid context available\");\n    return {\n        json: {\n            telegram_id: contextData.telegram_id,\n            question: contextData.question,\n            user_id: contextData.user_id,\n            supervisor_id: contextData.supervisor_id,\n            role: contextData.role,\n            context: \"\",\n            noresults: true,\n            resultscount: 0,\n            has_context: false,\n            timestamp: new Date().toISOString()\n        }\n    };\n}\n\nconsole.log(`✅ Context ready: ${contextData.result_count} results`);\n\nreturn {\n    json: {\n        telegram_id: contextData.telegram_id,\n        question: contextData.question,\n        user_id: contextData.user_id,\n        supervisor_id: contextData.supervisor_id,\n        role: contextData.role,\n        department: contextData.department || '',\n        context: contextData.context,\n        noresults: false,\n        resultscount: contextData.result_count,\n        has_context: true,\n        source_count: contextData.source_count,\n        sources: contextData.sources,\n        average_similarity: contextData.average_similarity,\n        isRegenerate: contextData.isRegenerate || false,\n        approval_id: contextData.approval_id,\n        search_query: contextData.search_query,\n        timestamp: new Date().toISOString()\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3824,
+        1536
+      ],
+      "id": "55047494-303e-4c18-9f79-def73c7fd87b",
+      "name": "Prepare Context"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.noresults }}",
+                    "rightValue": "=",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "false",
+                      "singleValue": true
+                    },
+                    "id": "82208ee5-2c1a-401c-99a8-2da40edde701"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "يوجد نتائج"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c2bbb796-a214-4e31-af62-0a5c672725f1",
+                    "leftValue": "={{ $json.noresults }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "لا توجد نتائج"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        4320,
+        1520
+      ],
+      "id": "a2e86b2b-d3bc-4be2-be22-05adb9088554",
+      "name": "Check Results"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_id }}",
+        "text": " 😔 عذراً \nلم أتمكن من إيجاد معلومات كافية في قاعدة البيانات للإجابة على سؤالك\n:يرجى\n1️⃣ إعادة صياغة السؤال بطريقة مختلفه\n2️⃣ التواصل مع مشرفك الأكاديمي مباشرة\n.شكراً لتفهمك",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4688,
+        1872
+      ],
+      "id": "fbbc144e-72ff-4453-a070-711a3f27ff0a",
+      "name": "No Results Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract Answer - Enhanced version\nconst NODE_NAME = \"Extract Answer\";\n\ntry {\n    console.log(`🔄 [${NODE_NAME}] Starting execution...`);\n    \n    // Get context data from multiple sources\n    let ctx = {};\n    try {\n        ctx = $('Prepare Context')?.item?.json || {};\n    } catch (e) {\n        try {\n            ctx = $('Prepare System Message')?.item?.json || {};\n        } catch (e2) {\n            console.log('⚠️ Could not get context');\n        }\n    }\n    \n    // Get agent/Gemini data\n    const agentData = $('Generate Answer (OpenRouter)')?.item?.json || $input.item.json || {};\n    \n    if (!ctx.question) {\n        ctx.question = agentData.question || 'سؤال غير معروف';\n    }\n    \n    // Extract the answer\n    function extractAnswer(obj) {\n        if (!obj || typeof obj !== 'object') {\n            return '';\n        }\n        \n        const possibilities = [\n            () => obj.output,\n            () => obj.answer,\n            () => obj.text,\n            () => obj.response,\n            () => obj.choices?.[0]?.message?.content,\n            () => obj.candidates?.[0]?.content?.parts?.[0]?.text,\n            () => obj.messages?.[obj.messages.length - 1]?.content,\n            () => obj.body?.output,\n            () => obj.content\n        ];\n        \n        for (const tryGet of possibilities) {\n            try {\n                const value = tryGet();\n                if (typeof value === 'string' && value.trim().length > 10) {\n                    return value.trim();\n                }\n            } catch (err) {\n                continue;\n            }\n        }\n        \n        return '';\n    }\n    \n    let answer = extractAnswer(agentData);\n    \n    if (!answer || answer.trim().length < 20) {\n        console.log(`⚠️ Answer too short or empty`);\n        answer = \"عذراً، لم أتمكن من توليد إجابة مناسبة. يرجى إعادة صياغة السؤال أو التواصل مع المشرف الأكاديمي.\";\n    }\n    \n    // المصادر تأتي من نظام الـ RAG نفسه\n    const sources = Array.isArray(ctx.sources) ? ctx.sources.filter(Boolean) : [];\n    if (sources.length && !answer.startsWith('عذراً')) {\n        answer += `\\n\\n📚 المصادر:\\n${sources.slice(0, 5).map(s => `• ${s}`).join('\\n')}`;\n    }\n\n    console.log(`✅ [${NODE_NAME}] Extracted answer: ${answer.length} characters`);\n    \n    return {\n        json: {\n            telegram_id: ctx.telegram_id,\n            user_id: ctx.user_id,\n            supervisor_id: ctx.supervisor_id,\n            question: ctx.question,\n            proposed_answer: answer,\n            role: ctx.role || 'student',\n            timestamp: new Date().toISOString(),\n            isRegenerate: ctx.isRegenerate || false,\n            approval_id: ctx.approval_id,\n            results_count: ctx.resultscount || 0,\n            search_query: ctx.search_query,\n            answer_length: answer.length\n        }\n    };\n    \n} catch (error) {\n    console.error(`❌ [${NODE_NAME}] Error:`, error.message);\n    \n    const fallbackAnswer = \"عذراً، حدث خطأ في معالجة الإجابة. يرجى المحاولة مرة أخرى أو التواصل مع المشرف.\";\n    \n    return {\n        json: {\n            telegram_id: null,\n            proposed_answer: fallbackAnswer,\n            error: true,\n            error_message: error.message,\n            timestamp: new Date().toISOString()\n        }\n    };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5840,
+        1456
+      ],
+      "id": "fa5e976f-e203-4517-861c-1f99248e9971",
+      "name": "Extract Answer"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare Approval Record\nconst answerData = $('Extract Answer').item.json || {};\nconst isRegen = answerData.isRegenerate === true;\n\n// عند إعادة التوليد نستخدم نفس رقم الطلب حتى يُحدَّث نفس السجل ولا تبقى طلبات معلّقة قديمة\nconst approvalId = (isRegen && answerData.approval_id)\n  ? answerData.approval_id\n  : `APR_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;\n\nlet supervisorTelegramId = '';\nlet supervisorUserId = '';\nlet supervisorName = 'المشرف';\n\nif (isRegen) {\n  try {\n    const r = $('Handle Regenerate').item.json || {};\n    supervisorTelegramId = String(r.supervisor_telegram_id || '');\n  } catch (e) {}\n} else {\n  const s = $input.item.json || {};\n  // نتأكد أن السطر المرجع هو فعلاً مشرف هذا الطالب\n  if (s.telegram_id && String(s.user_id) === String(answerData.supervisor_id || '')) {\n    supervisorTelegramId = String(s.telegram_id);\n    supervisorUserId = String(s.user_id);\n    supervisorName = s.name || supervisorName;\n  }\n}\n\nconst base = {\n  approval_id: approvalId,\n  student_telegram_id: answerData.telegram_id,\n  isRegenerate: isRegen,\n  timestamp: new Date().toISOString()\n};\n\nif (!answerData.telegram_id || !answerData.question || !answerData.proposed_answer) {\n  return { json: { ...base, error: true, message: 'بيانات الطلب ناقصة' } };\n}\n\nif (!supervisorTelegramId) {\n  return { json: { ...base, error: true, message: 'لم يتم العثور على مشرف', supervisor_id: answerData.supervisor_id || '' } };\n}\n\n// حد رسائل تيليجرام 4096 حرف\nconst MAX_ANSWER = 3000, MAX_QUESTION = 500;\nconst cut = (s, n) => s.length > n ? s.slice(0, n) + '\\n…(تم اختصار المعاينة)' : s;\n\nreturn {\n  json: {\n    ...base,\n    error: false,\n    student_user_id: answerData.user_id || '',\n    supervisor_telegram_id: supervisorTelegramId,\n    supervisor_user_id: supervisorUserId,\n    supervisor_name: supervisorName,\n    question: answerData.question,\n    proposed_answer: answerData.proposed_answer,\n    question_preview: cut(String(answerData.question), MAX_QUESTION),\n    answer_preview: cut(String(answerData.proposed_answer), MAX_ANSWER),\n    status: 'pending',\n    attempt_label: isRegen ? '🔄 (إعادة توليد)' : '',\n    results_count: answerData.results_count || 0,\n    search_query: answerData.search_query || ''\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6528,
+        1456
+      ],
+      "id": "ed054e5d-95c2-4222-b663-9fe70fe471f6",
+      "name": "Prepare Approval Record"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.student_telegram_id }}",
+        "text": "⚠️ عذراً\n حدثت مشكلة\nلم يتم العثور على مشرفك الأكاديمي في النظام\n.يرجى التواصل مع إدارة الجامعة لتحديث بياناتك\n",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        6992,
+        1568
+      ],
+      "id": "f3f9637f-0b5a-4048-9a43-9efbaf51d1eb",
+      "name": "Supervisor Not Found Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "PendingApprovals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "approval_id": "={{ $json.approval_id }}",
+            "student_telegram_id": "={{ $json.student_telegram_id }}",
+            "supervisor_telegram_id": "={{ $json.supervisor_telegram_id }}",
+            "question": "={{ $json.question }}",
+            "proposed_answer": "={{ $json.proposed_answer }}",
+            "status": "={{ $json.status }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "student_user_id": "={{ $json.student_user_id }}"
+          },
+          "matchingColumns": [
+            "approval_id"
+          ],
+          "schema": [
+            {
+              "id": "approval_id",
+              "displayName": "approval_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "student_telegram_id",
+              "displayName": "student_telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "student_user_id",
+              "displayName": "student_user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "supervisor_telegram_id",
+              "displayName": "supervisor_telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "proposed_answer",
+              "displayName": "proposed_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        7216,
+        1344
+      ],
+      "id": "62906a13-d6e4-456f-a18a-88ffe7c6a73c",
+      "name": "Save Approval Request",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare Approval Record').item.json.supervisor_telegram_id }}",
+        "text": "=📋 طلب موافقة جديد {{ $('Prepare Approval Record').item.json.attempt_label }}\n━━━━━━━━━━━━━━━━━━\n🆔 رقم الطلب:\n<code>{{ $('Prepare Approval Record').item.json.approval_id }}</code>\n\n👤 الطالب: {{ $('Prepare Approval Record').item.json.student_user_id}}\n\n\n❓ السؤال:\n{{ String($('Prepare Approval Record').item.json.question_preview ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}\n━━━━━━━━━━━━━━━━━━\n💡 الإجابة المقترحة:\n{{ String($('Prepare Approval Record').item.json.answer_preview ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>') }}\n━━━━━━━━━━━━━━━━━━\n⏱️ {{ $('Prepare Approval Record').item.json.timestamp }}\n👇 اختر إجراءً:",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ موافق ",
+                    "additionalFields": {
+                      "callback_data": "=approve{{ $('Prepare Approval Record').item.json.approval_id }}"
+                    }
+                  },
+                  {
+                    "text": "✏️ تعديل الإجابة",
+                    "additionalFields": {
+                      "callback_data": "=edit{{ $('Prepare Approval Record').item.json.approval_id }}"
+                    }
+                  },
+                  {
+                    "text": "🔄 إعادة توليد",
+                    "additionalFields": {
+                      "callback_data": "=regenerate{{ $('Prepare Approval Record').item.json.approval_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        7408,
+        1344
+      ],
+      "id": "e83a8ce6-081d-4140-8e22-7e10b24f4085",
+      "name": "Send to Supervisor",
+      "notesInFlow": false,
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Prepare Approval Record').item.json.student_telegram_id }}",
+        "text": "={{ $('Prepare Approval Record').item.json.isRegenerate ? '🔄 يقوم المشرف بمراجعة صياغة جديدة لإجابتك، وسيتم إرسالها إليك قريباً.' : '⏳ تم استلام سؤالك بنجاح!\\n\\nجاري مراجعة الإجابة من قبل المشرف الأكاديمي، وسيتم إرسال الإجابة النهائية إليك قريباً.\\n\\n🕐 يرجى الانتظار...' }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        7616,
+        1344
+      ],
+      "id": "41aaf97e-3a92-4dee-b63a-1aa4c8ec2817",
+      "name": "Notify Student Pending",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Users",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "user_id",
+              "lookupValue": "={{ $json.supervisor_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        6176,
+        1456
+      ],
+      "id": "1167b8bc-4b25-4073-b40e-17815810b068",
+      "name": "Find Supervisor",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "updates": [
+          "callback_query",
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        2416,
+        800
+      ],
+      "id": "64752ae6-cbcc-486c-99c7-d8307445fb46",
+      "name": "Telegram Trigger",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const NODE_NAME = \"Parse Command Input\";\n\ntry {\n  console.log(`🔄 [${NODE_NAME}] Starting execution...`);\n  \n  const input = $input.item.json;\n  let command = \"\";\n  let approvalId = \"\";\n  let editedAnswer = \"\";\n  let supervisorTelegramId = \"\";\n  let inputType = \"\";\n  let requiresResponse = false;\n\n  if (!input) {\n    throw new Error(\"No input data received from Telegram\");\n  }\n\n  // معالجة Callback من الأزرار\n  if (input.callback_query) {\n    inputType = \"callback\";\n    supervisorTelegramId = String(input.callback_query.from?.id || \"\");\n    \n    if (!supervisorTelegramId) {\n      throw new Error(\"No supervisor telegram_id in callback_query\");\n    }\n    \n    const callbackData = String(input.callback_query.data || \"\").trim();\n    \n    if (!callbackData) {\n      throw new Error(\"Empty callback_data\");\n    }\n    \n    if (callbackData.startsWith('edit')) {\n      command = \"edit\";\n      approvalId = callbackData.replace('edit', '');\n      requiresResponse = true; // المشرف يحتاج يرسل النص المعدل\n      editedAnswer = \"\"; // فارغة لأن المشرف لم يرسل النص بعد\n    } else if (callbackData.startsWith('approve')) {\n      command = \"approve\";\n      approvalId = callbackData.replace('approve', '');\n      requiresResponse = false;\n    } else if (callbackData.startsWith('regenerate')) {\n      command = \"regenerate\";\n      approvalId = callbackData.replace('regenerate', '');\n      requiresResponse = false;\n    } else {\n      throw new Error(`Unknown callback_data format: ${callbackData}`);\n    }\n  } \n  // معالجة رسالة نصية (/edit APR_xxx text)\n  else if (input.message?.text) {\n    inputType = \"message\";\n    supervisorTelegramId = String(input.message.from?.id || \"\");\n    \n    if (!supervisorTelegramId) {\n      throw new Error(\"No supervisor telegram_id in message\");\n    }\n    \n    const text = String(input.message.text).trim();\n    \n    if (!text) {\n      throw new Error(\"Empty message text\");\n    }\n    \n    // تحسين الـ regex للتعامل مع النص العربي والإنجليزي\n    const editMatch = text.match(/^\\/edit\\s+(APR_[^\\s]+)\\s+([\\s\\S]+)/i);\n    if (editMatch) {\n      command = \"edit\";\n      approvalId = editMatch[1].trim();\n      editedAnswer = editMatch[2].trim();\n      requiresResponse = false; // المشرف أرسل النص المعدل\n      \n      if (editedAnswer.length < 10) {\n        throw new Error(\"الإجابة المعدلة قصيرة جداً (الحد الأدنى 10 أحرف)\");\n      }\n    } else {\n      // رسالة عادية - ليست أمر edit\n      throw new Error(`صيغة الأمر غير صحيحة. المتوقع: /edit APR_xxx النص المعدل`);\n    }\n  } else {\n    throw new Error(\"No callback_query or message in input\");\n  }\n  \n  // التحقق من صحة approval_id\n  if (!approvalId.startsWith(\"APR_\") || approvalId.length < 10) {\n    throw new Error(`صيغة رقم الطلب غير صحيحة: ${approvalId}`);\n  }\n  \n  // التحقق من وجود أمر صالح\n  if (![\"approve\", \"edit\", \"regenerate\"].includes(command)) {\n    throw new Error(`أمر غير معروف: ${command}`);\n  }\n  \n  console.log(`✅ [${NODE_NAME}] Parsed: ${command} ${approvalId}, requires_response: ${requiresResponse}`);\n  \n  return {\n    json: {\n      command,\n      approval_id: approvalId,\n      edited_answer: editedAnswer,\n      supervisor_telegram_id: supervisorTelegramId,\n      input_type: inputType,\n      valid: true,\n      requires_response: requiresResponse,\n      error_message: \"\",\n      raw_callback: input.callback_query?.data || \"\",\n      raw_message: input.message?.text || \"\",\n      timestamp: new Date().toISOString()\n    }\n  };\n  \n} catch (error) {\n  console.error(`❌ [${NODE_NAME}] Error:`, error.message);\n  \n  const supervisorId = $input.item.json?.callback_query?.from?.id || \n                       $input.item.json?.message?.from?.id || \"\";\n  \n  return {\n    json: {\n      command: \"error\",\n      approval_id: \"\",\n      edited_answer: \"\",\n      supervisor_telegram_id: String(supervisorId),\n      input_type: \"error\",\n      valid: false,\n      requires_response: false,\n      error_message: error.message,\n      telegram_id: String(supervisorId),\n      chatId: String(supervisorId),\n      text: `⚠️ خطأ: ${error.message}`,\n      timestamp: new Date().toISOString()\n    }\n  };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2592,
+        800
+      ],
+      "id": "d0806b47-f82e-4994-b99c-546e95af515d",
+      "name": "Parse Command Input"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ String($json.text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3296,
+        992
+      ],
+      "id": "ebebe043-f80d-4cd1-bb55-eddcdfc1d410",
+      "name": "Invalid Command Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "PendingApprovals",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "approval_id",
+              "lookupValue": "={{ $json.approval_id }}"
+            },
+            {
+              "lookupColumn": "supervisor_telegram_id",
+              "lookupValue": "={{ $json.supervisor_telegram_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3200,
+        736
+      ],
+      "id": "32a7ceb6-0749-49c8-b6e3-4aed4e7c6004",
+      "name": "Get Approval Record",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const record = $input.item.json || {};\nconst cmd = $('Parse Command Input').item.json;\n\n// لا يوجد سجل (أو السجل لا يخص هذا المشرف)\nif (!record.approval_id) {\n  return { json: { found: false, already_processed: false, supervisor_telegram_id: cmd.supervisor_telegram_id, approval_id: cmd.approval_id } };\n}\n\n// السجل تمت معالجته مسبقاً\nif (record.status !== 'pending') {\n  return { json: { found: true, already_processed: true, status: record.status, supervisor_telegram_id: cmd.supervisor_telegram_id, approval_id: cmd.approval_id } };\n}\n\nreturn {\n  json: {\n    found: true,\n    already_processed: false,\n    approval_id: record.approval_id,\n    student_telegram_id: String(record.student_telegram_id || ''),\n    student_user_id: record.student_user_id || '',\n    supervisor_telegram_id: String(record.supervisor_telegram_id || cmd.supervisor_telegram_id),\n    question: record.question,\n    proposed_answer: record.proposed_answer,\n    command: cmd.command,\n    edited_answer: cmd.edited_answer,\n    status: record.status\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3376,
+        736
+      ],
+      "id": "be0e2044-eb0e-4b0d-8a2d-6603b0e29b94",
+      "name": "Check Record Found"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.found === true && $json.already_processed === false }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "5e387970-5ad7-446c-8d2e-4f1e4a91c47c"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "سجل موجود "
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "c771032a-69be-4b72-b518-44b59e9d6efe",
+                    "leftValue": "={{ $json.already_processed === true }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "تمت معالجته"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "غير موجود"
+        }
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        3584,
+        736
+      ],
+      "id": "5de2b9eb-efd2-496a-80f1-0bf67b63f687",
+      "name": "Record Status Check"
+    },
+    {
+      "parameters": {
+        "content": "Advisor Panel",
+        "height": 992,
+        "width": 3056
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        2368,
+        240
+      ],
+      "typeVersion": 1,
+      "id": "e3c78ae8-9ac5-4c17-8ca4-20c840b41c40",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const message = String($input.first().json.message_text || '');\nconst telegramId = $input.first().json.telegram_id;\n\nconst hasUniversityId = message.includes('الرقم الجامعي');\nconst hasNationalId = message.includes('رقم الهوية');\nconst hasPhone = message.includes('رقم الجوال');\n\nconst isRegistrationData = hasUniversityId && hasNationalId && hasPhone;\n\nreturn {\n  json: {\n    telegram_id: telegramId,\n    message_text: message,\n    is_registration_data: isRegistrationData\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1632,
+        1728
+      ],
+      "id": "651b9ce5-1788-407d-a838-6498ab98c471",
+      "name": "Determine Message Type"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst NODE_NAME = \"Extract Registration Data\";\n\ntry {\n  console.log(`🔄 [${NODE_NAME}] Starting execution...`);\n  \n  const toLatinDigits = s => String(s || '')\n    .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))\n    .replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));\n  const message = toLatinDigits($input.item.json.message_text);\n  const telegramId = $input.item.json.telegram_id;\n  \n  if (!message) {\n    throw new Error(\"No message text provided\");\n  }\n  \n  if (!telegramId) {\n    throw new Error(\"No telegram_id provided\");\n  }\n  \n  // استخراج البيانات\n  const userIdMatch = message.match(/الرقم الجامعي[:\\s]+(\\d+)/);\n  const nationalIdMatch = message.match(/رقم الهوية[:\\s]+(\\d+)/);\n  const phoneMatch = message.match(/رقم الجوال[:\\s]+\\+?(05\\d{8}|9665\\d{8})/);\n  \n  console.log(`🔍 Extraction results:`);\n  console.log(`   User ID: ${userIdMatch ? '✓' : '✗'}`);\n  console.log(`   National ID: ${nationalIdMatch ? '✓' : '✗'}`);\n  console.log(`   Phone: ${phoneMatch ? '✓' : '✗'}`);\n  \n  if (!userIdMatch || !nationalIdMatch || !phoneMatch) {\n    let missing = [];\n    if (!userIdMatch) missing.push(\"الرقم الجامعي\");\n    if (!nationalIdMatch) missing.push(\"رقم الهوية\");\n    if (!phoneMatch) missing.push(\"رقم الجوال\");\n    \n    throw new Error(`بيانات ناقصة: ${missing.join(', ')}`);\n  }\n  \n  const userId = userIdMatch[1].trim();\n  const nationalId = nationalIdMatch[1].trim();\n  const phone = phoneMatch[1].trim();\n  \n  // التحقق من صحة البيانات\n  if (userId.length < 6 || userId.length > 10) {\n    throw new Error(\"الرقم الجامعي يجب أن يكون بين 6-10 أرقام\");\n  }\n  \n  if (nationalId.length !== 10) {\n    throw new Error(\"رقم الهوية يجب أن يكون 10 أرقام\");\n  }\n  \n  if (!phone.startsWith('05') && !phone.startsWith('9665')) {\n    throw new Error(\"رقم الجوال يجب أن يبدأ بـ 05 أو 9665\");\n  }\n  \n  console.log(`✅ [${NODE_NAME}] Data extracted successfully`);\n  \n  return {\n    json: {\n      valid: true,\n      telegram_id: telegramId,\n      user_id: userId,\n      national_id: nationalId,\n      phone: phone\n    }\n  };\n  \n} catch (error) {\n  console.error(`❌ [${NODE_NAME}] Error:`, error.message);\n  \n  return {\n    json: {\n      valid: false,\n      telegram_id: $input.item.json?.telegram_id || '',\n      error: `⚠️ تنسيق البيانات غير صحيح!\n\n${error.message}\n\nيرجى التأكد من إدخال البيانات بالصيغة المطلوبة.`\n    }\n  };\n}\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -784,
+        1808
+      ],
+      "id": "111078ee-3793-447a-916c-8dd543069b64",
+      "name": "Extract Registration Data"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.supervisor_telegram_id }}",
+        "text": "=❌ لم يتم العثور على طلب الموافقة!\n\nرقم الطلب: <code>{{ $json.approval_id }}</code>\n\nتأكد من الرقم وحاول مرة أخرى.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3824,
+        976
+      ],
+      "id": "8b247dde-1d8b-42c5-bb6d-9bd7abccaab1",
+      "name": "Record Not Found Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.supervisor_telegram_id }}",
+        "text": "=⚠️ تم معالجة هذا الطلب مسبقاً!\n\nرقم الطلب: <code>{{ $json.approval_id }}</code>\nالحالة: {{ $json.status }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3824,
+        784
+      ],
+      "id": "8852fab6-fe96-4a43-824a-c099028035c9",
+      "name": "Already Processed Message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $('Parse Command Input').item.json.command }}",
+                    "rightValue": "approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "a5e9fdd9-65aa-4ab4-bae6-754c6bba7dc6"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "موافقة"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "8935513f-17f5-4400-9ed7-366c52d96205",
+                    "leftValue": "={{ $('Parse Command Input').item.json.command }}",
+                    "rightValue": "edit",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "تعديل"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "fd4fa86f-1ed1-4b5d-8bdc-dcbb61f1983f",
+                    "leftValue": "={{ $('Parse Command Input').item.json.command }}",
+                    "rightValue": "regenerate",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals",
+                      "name": "filter.operator.equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "إعادة توليد"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        3728,
+        448
+      ],
+      "id": "77c5b0ba-c379-4511-a4b8-981ced812f08",
+      "name": "Command Type Switch"
+    },
+    {
+      "parameters": {
+        "jsCode": "const approval = $input.item.json;\n\nreturn {\n  json: {\n    student_telegram_id: approval.student_telegram_id,\n    final_answer: approval.proposed_answer,\n    approval_id: approval.approval_id,\n    action: \"approved\",\n    rejected: false,\n    question: approval.question,\n    supervisor_telegram_id: approval.supervisor_telegram_id\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3984,
+        304
+      ],
+      "id": "f847e25a-1e12-45a1-b49c-05bf761b70cb",
+      "name": "Handle Approve"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ═══════════════════════════════════════════════════════════\n// Handle Edit - معالجة تعديل الإجابة من المشرف\n// ═══════════════════════════════════════════════════════════\n\nconst NODE_NAME = \"Handle Edit\";\n\ntry {\n  console.log(`🔄 [${NODE_NAME}] Starting execution...`);\n  \n  // جلب البيانات من Get Approval Record (السجل الأصلي)\n  const approval = $input.item.json;\n  \n  // جلب البيانات من Parse Command Input (النص المعدل)\n  let commandData = {};\n  try {\n    commandData = $('Parse Command Input')?.item?.json || {};\n  } catch (e) {\n    console.log(\"⚠️ Cannot access Parse Command Input\");\n  }\n  \n  // التحقق من وجود البيانات الأساسية\n  if (!approval || !approval.student_telegram_id) {\n    throw new Error(\"بيانات الطلب غير موجودة\");\n  }\n  \n  // استخراج الإجابة المعدلة من Parse Command Input\n  const editedAnswer = commandData.edited_answer || \"\";\n  \n  console.log(`📝 Edited answer length: ${editedAnswer.length} characters`);\n  console.log(`📝 Edited answer preview: ${editedAnswer.substring(0, 100)}...`);\n  \n  // التحقق من وجود الإجابة المعدلة\n  if (!editedAnswer || editedAnswer.trim().length === 0) {\n    throw new Error(\"الإجابة المعدلة فارغة\");\n  }\n  \n  // التحقق من الحد الأدنى للطول\n  if (editedAnswer.trim().length < 10) {\n    return {\n      json: {\n        error: true,\n        error_message: `⚠️ الإجابة المعدلة قصيرة جداً!\\n\\nالطول الحالي: ${editedAnswer.length} حرف\\nالحد الأدنى: 10 أحرف`,\n        telegram_id: commandData.supervisor_telegram_id || approval.supervisor_telegram_id,\n        supervisor_telegram_id: commandData.supervisor_telegram_id || approval.supervisor_telegram_id,\n        approval_id: approval.approval_id\n      }\n    };\n  }\n  \n  // كل شيء صحيح - إنشاء الكائن النهائي\n  const result = {\n    student_telegram_id: approval.student_telegram_id,\n    final_answer: editedAnswer.trim(),\n    approval_id: approval.approval_id,\n    action: \"edited\",\n    rejected: false,\n    question: approval.question || \"\",\n    original_answer: approval.proposed_answer || \"\",\n    supervisor_telegram_id: commandData.supervisor_telegram_id || approval.supervisor_telegram_id,\n    error: false,\n    timestamp: new Date().toISOString(),\n    student_user_id: approval.student_user_id || \"\"\n  };\n  \n  console.log(`✅ [${NODE_NAME}] Edit processed successfully`);\n  \n  return { json: result };\n  \n} catch (error) {\n  console.error(`❌ [${NODE_NAME}] Error:`, error.message);\n  \n  const supervisorId = $input.item.json?.supervisor_telegram_id || \n                       $('Parse Command Input')?.item?.json?.supervisor_telegram_id || \"\";\n  \n  return {\n    json: {\n      error: true,\n      error_message: `⚠️ خطأ في معالجة التعديل:\\n${error.message}`,\n      telegram_id: supervisorId,\n      supervisor_telegram_id: supervisorId,\n      approval_id: $input.item.json?.approval_id || \"\"\n    }\n  };\n}\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3984,
+        704
+      ],
+      "id": "77a90abe-639d-47fc-803e-edb075c4ee5c",
+      "name": "Handle Edit"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "PendingApprovals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "approval_id": "={{ $json.approval_id }}",
+            "status": "={{ $json.action }}",
+            "proposed_answer": "={{ $json.final_answer }}"
+          },
+          "matchingColumns": [
+            "approval_id"
+          ],
+          "schema": [
+            {
+              "id": "approval_id",
+              "displayName": "approval_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "student_telegram_id",
+              "displayName": "student_telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "supervisor_telegram_id",
+              "displayName": "supervisor_telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "proposed_answer",
+              "displayName": "proposed_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4192,
+        448
+      ],
+      "id": "b46f366a-1242-40f3-9518-a7c0907ce761",
+      "name": "Update Approval Status",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4896,
+        448
+      ],
+      "id": "ca70888e-a045-428c-bca0-0f60d59f50c4",
+      "name": "Send Final Answer to Student",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Log Supervisor Action').first().json.supervisor_telegram_id }}",
+        "text": "=✅ تم إرسال الإجابة للطالب بنجاح!\nرقم الطلب: <code>{{ $('Log Supervisor Action').first().json.approval_id }}</code>\nالإجراء: {{ $('Log Supervisor Action').first().json.answer_action === 'edited' ? 'تعديل' : 'موافقة' }}\n━━━━━━━━━━━━━━━━━━\n\nالإجابة المرسلة:\n\n{{ String(String($('Log Supervisor Action').first().json.final_answer ?? '').slice(0, 3000) ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5152,
+        448
+      ],
+      "id": "be29f22f-5f79-4ff5-ac0a-921ef316dabc",
+      "name": "Notify Supervisor Success",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst NODE_NAME = \"Check User Exists\";\n\ntry {\n  console.log(`🔄 [${NODE_NAME}] Starting execution...`);\n  \n  const userData = $input.item.json;\n  \n  if (!userData) {\n    throw new Error(\"No user data in input\");\n  }\n  \n  // جلب telegram_id من الرسالة الأصلية\n  const messageData = $('Message')?.item?.json;\n  \n  if (!messageData || !messageData.message) {\n    throw new Error(\"Cannot access Message node data\");\n  }\n  \n  const messageTelegramId = messageData.message.from?.id;\n  \n  if (!messageTelegramId) {\n    throw new Error(\"No telegram_id in message\");\n  }\n  \n  // التحقق الشامل من وجود المستخدم\n  const userExists = Boolean(\n    userData.telegram_id && \n    userData.telegram_id !== \"\" && \n    userData.telegram_id !== null &&\n    userData.telegram_id !== undefined &&\n    String(userData.telegram_id).trim() !== '' &&\n    !isNaN(userData.telegram_id)\n  );\n  \n  if (userExists) {\n    console.log(`✅ User found: ${userData.telegram_id} - ${userData.name || 'Unknown'}`);\n    \n    return {\n      json: {\n        user_exists: true,\n        telegram_id: String(userData.telegram_id),\n        user_id: userData.user_id || '',\n        role: userData.role || 'student',\n        supervisor_id: userData.supervisor_id || '',\n        name: userData.name || 'مستخدم',\n        major: userData.Major || '',\n        college: userData.College || '',\n        phone: userData.phone || '',\n        national_id: userData.national_id || '',\n        status: userData.status || 'active',\n        registration_date: userData.registration_date || ''\n      }\n    };\n  } else {\n    console.log(`⚠️ New user detected: ${messageTelegramId}`);\n    \n    return {\n      json: {\n        user_exists: false,\n        telegram_id: String(messageTelegramId),\n        message_text: messageData.message.text || ''\n      }\n    };\n  }\n  \n} catch (error) {\n  console.error(`❌ [${NODE_NAME}] Error:`, error.message);\n  \n  return {\n    json: {\n      user_exists: false,\n      telegram_id: '',\n      error: true,\n      error_message: error.message\n    }\n  };\n}"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2160,
+        1552
+      ],
+      "id": "19533067-9cc9-4da3-b5cf-017bf15144e5",
+      "name": "Check User Exists"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cb9d91d7-c7b4-4889-b9dc-eb3be4e6f6f3",
+              "leftValue": "={{ $json.user_exists === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1952,
+        1552
+      ],
+      "id": "fdb32edd-cf82-4e4e-b064-31d02a62dbc1",
+      "name": "User Status Check"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "258db30d-b3a8-4a48-8d89-72b42a639100",
+              "leftValue": "={{ $json.is_registration_data }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1392,
+        1728
+      ],
+      "id": "fb39989a-55ee-4a04-ab93-61c8269a0a84",
+      "name": "Message Type Switch"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a12a74c9-2b5d-47b1-b214-c521d88065ee",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -400,
+        1856
+      ],
+      "id": "97f4bae7-ad7a-43f7-a470-9338e5091536",
+      "name": "Data Format Check"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "76fcd669-c215-4c31-b66a-03ddfd7b2037",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        6736,
+        1456
+      ],
+      "id": "e3582b24-2b33-425c-a068-def662530b7e",
+      "name": "Check Supervisor Found"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Classify Message Type - Enhanced\nconst input = $input.item.json;\nconst question = (input.question || '').trim();\n\n// مطابقة كلمات كاملة لا أجزاء كلمات، حتى لا تُعامل \"نهاية\" كأنها \"هاي\" أو \"الإسلامية\" كأنها \"سلام\"\nconst words = question.toLowerCase()\n    .replace(/[\\u064B-\\u0652\\u0640]/g, '')\n    .replace(/[أإآ]/g, 'ا')\n    .replace(/[^\\p{L}\\p{N}\\s]/gu, ' ')\n    .split(/\\s+/).filter(Boolean);\nconst phrase = words.join(' ');\nconst set = s => new Set(s.split(' '));\n\nconst greetingWords = set('السلام سلام مرحبا اهلا هلا هاي صباح مساء hi hello hey start كيف كيفك شلونك');\nconst greetingExtra = set('عليكم ورحمه ورحمة الله وبركاته والله وسهلا بك بكم فيك الخير النور حالك الحال انت يا مرشدي دكتور there good morning evening');\nconst thanksWords = set('شكرا شكر مشكور مشكورين شاكر ممتن جزاك بارك يعطيك تسلم thanks thank thx');\nconst thanksExtra = set('لك لكم جزيلا كثيرا الله العافية العافيه خيرا خير فيك على المساعدة المساعده يا مرشدي دكتور والله you so much very جدا');\nconst helpPhrases = ['مساعدة', 'مساعده', 'ساعدني', 'help', 'كيف استخدمك', 'كيف استخدم البوت', 'وش تسوي', 'ايش تقدر تسوي', 'وش تقدر تسوي', 'ماذا يمكنك', 'ماذا يمكنك ان تفعل'];\n\n// تُعد الرسالة تحية أو شكراً فقط إذا كانت كل كلماتها كذلك؛ وإلا فهي سؤال\nconst onlyFrom = (main, extra) => words.some(x => main.has(x)) && words.every(x => main.has(x) || extra.has(x));\nconst hasGreeting = phrase !== 'كيف' && onlyFrom(greetingWords, greetingExtra);\nconst hasThanks = onlyFrom(thanksWords, thanksExtra);\nconst hasHelp = helpPhrases.includes(phrase);\n\nlet messageType = 'academic_question';\nlet quickReply = null;\nlet needsAI = true;\n\nif (!question) {\n    messageType = 'empty';\n    quickReply = 'من فضلك أرسل سؤالك كنص مكتوب ✍️';\n    needsAI = false;\n}\nelse if (hasGreeting) {\n    messageType = 'greeting';\n    const name = input.name || '';\n    quickReply = `أهلاً وسهلاً ${name}! 👋\\nكيف يمكنني مساعدتك اليوم؟`;\n    needsAI = false;\n}\nelse if (hasThanks) {\n    messageType = 'thanks';\n    quickReply = 'العفو! سعيد بخدمتك 😊\\nهل هناك شيء آخر تحتاج مساعدة فيه؟';\n    needsAI = false;\n}\nelse if (hasHelp) {\n    messageType = 'help';\n    quickReply = `أنا مساعدك الأكاديمي الذكي! 🤖\\n\\nيمكنك:\\n• طرح أسئلة عن الخطة الدراسية\\n• الاستفسار عن اللوائح والأنظمة\\n• السؤال عن الإجراءات الأكاديمية\\n\\nما الذي تود معرفته؟`;\n    needsAI = false;\n}\n\nconsole.log(`📝 Message classified as: ${messageType}`);\nconsole.log(`   Question length: ${question.length}`);\nconsole.log(`   Needs AI: ${needsAI}`);\n\nreturn {\n    json: {\n        ...input,\n        message_type: messageType,\n        needs_ai_processing: needsAI,\n        quick_reply: quickReply\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1392,
+        1760
+      ],
+      "id": "78dd3342-ee5e-47e8-84f2-86c10b2aa308",
+      "name": "Classify Message Type"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5fc7389a-2efb-454d-b160-9582b1e2c00b",
+              "leftValue": "={{ $json.needs_ai_processing }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        1760
+      ],
+      "id": "665eb6c6-9bca-4cb2-bdb0-ab9b9981f513",
+      "name": "Route by Message Type"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_id }}",
+        "text": "={{ String($json.quick_reply ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1792,
+        1904
+      ],
+      "id": "c4868b35-7afc-4bff-a7e8-5f16b8aaf4b1",
+      "name": "Send Quick Reply",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.item.json || {};\nreturn {\n  json: {\n    telegram_id: d.telegram_id,\n    error_type: 'no_results',\n    error_timestamp: new Date().toISOString(),\n    node_name: 'Search RAG',\n    user_id: String(d.user_id || 'unknown'),\n    error_message: `No results found for query: \"${String(d.question || '').substring(0, 50)}\"`,\n    workflow_name: 'Murshidi'\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3536,
+        1728
+      ],
+      "id": "4d1890c9-ba27-4bfa-8a4a-9246e5206322",
+      "name": "Error Handler"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4288,
+        1952
+      ],
+      "id": "5a48f59c-0c7d-48f5-be89-3b4ec502196f",
+      "name": "Notify Student No Results",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Student Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// ── RAG adapter: accepts any RAG backend that returns one of these shapes ──\n//  A) { results: [ { text|content|document, source|title|metadata.source, score|similarity|distance } ] }\n//  B) { results: { documents: [...], metadatas: [...], distances: [...] } }   (ChromaDB style)\n//  C) { documents|chunks|matches|data: [ ...same as A... ] }\nfunction normalizeRag(res) {\n    if (!res || res.success === false) return [];\n    const r = res.results ?? res.documents ?? res.chunks ?? res.matches ?? res.data ?? [];\n    let items = [];\n    if (Array.isArray(r)) {\n        items = r.map(x => (typeof x === 'string') ? { text: x } : x);\n    } else if (r && Array.isArray(r.documents)) {\n        const docs = Array.isArray(r.documents[0]) ? r.documents[0] : r.documents;\n        const metas = Array.isArray(r.metadatas?.[0]) ? r.metadatas[0] : (r.metadatas || []);\n        const dists = Array.isArray(r.distances?.[0]) ? r.distances[0] : (r.distances || []);\n        items = docs.map((d, i) => ({ text: d, metadata: metas[i] || {}, distance: dists[i] }));\n    }\n    return items.map(x => {\n        const meta = x.metadata || x.meta || {};\n        let sim = x.score ?? x.similarity ?? x.relevance;\n        if (sim === undefined && typeof x.distance === 'number') sim = 1 - x.distance / 2;\n        if (typeof sim === 'number' && sim > 1) sim = sim / 100;\n        return {\n            document: String(x.text ?? x.content ?? x.document ?? x.page_content ?? ''),\n            source: String(x.source ?? x.title ?? meta.source ?? meta.title ?? meta.file_name ?? 'مصدر غير معروف'),\n            chunk: meta.chunk_index ?? x.chunk_index,\n            similarity: typeof sim === 'number' ? sim : null\n        };\n    }).filter(x => x.document.trim().length > 0);\n}\n\nconst searchResult = $input.item.json || {};\nlet q = {};\nfor (const nodeName of ['Extract Question', 'Route by Message Type', 'Handle Regenerate']) {\n    try { const d = $(nodeName).item.json; if (d && d.question) { q = d; break; } } catch (e) {}\n}\nconst count = normalizeRag(searchResult).length;\nreturn {\n    json: {\n        timestamp: new Date().toISOString(),\n        action: 'search_query',\n        user_id: q.user_id || q.telegram_id || 'unknown',\n        status: count > 0 ? 'success' : 'noresults',\n        details: `Question: ${(q.question || '').substring(0, 60)}... | Results: ${count}`,\n        duration_ms: 0\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2848,
+        1408
+      ],
+      "id": "e73c6f9e-57fe-4f1f-945e-aff0eb8baa82",
+      "name": "Prepare Search Log"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst answerData = $input.item.json || {};\n\n// جلب معلومات إضافية\nlet contextData = {};\ntry {\n  contextData = $('Prepare Context')?.item?.json || {};\n} catch (e) {}\n\nconst action = answerData.isRegenerate || contextData.isRegenerate \n  ? 'regenerate_answer' \n  : 'generate_answer';\n\nconst answerLength = answerData.proposed_answer?.length || 0;\nconst resultsCount = answerData.results_count || contextData.resultscount || 0;\n\nreturn {\n  json: {\n    timestamp: new Date().toISOString(),\n    action: action,\n    user_id: answerData.user_id || contextData.user_id || 'unknown',\n    status: answerLength > 50 ? 'success' : 'short_answer',\n    details: `Answer length: ${answerLength} chars, Context results: ${resultsCount}, Attempt: ${answerData.attempt_number || 1}`,\n    duration_ms: 0,\n    search_query: answerData.search_query?.substring(0, 100) || contextData.search_query?.substring(0, 100) || '',\n    is_regenerate: answerData.isRegenerate || contextData.isRegenerate || false\n  }\n};\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5424,
+        1456
+      ],
+      "id": "9a3377a8-92e6-4d59-80b3-111a52f839fd",
+      "name": "Log Answer Generation"
+    },
+    {
+      "parameters": {
+        "jsCode": "// يجمع بيانات الإجراء من العقدة التي نُفّذت فعلاً (موافقة أو تعديل)\nfunction pick(name) {\n  try {\n    const n = $(name);\n    if (n.isExecuted) return n.item.json;\n  } catch (e) {}\n  return null;\n}\n\nconst d = pick('Handle Edit') || pick('Handle Approve') || {};\nconst actionType = d.action === 'edited' ? 'supervisor_edited' : 'supervisor_approved';\n\nreturn {\n  json: {\n    timestamp: new Date().toISOString(),\n    action: actionType,\n    user_id: String(d.supervisor_telegram_id || 'supervisor'),\n    status: 'success',\n    details: `Approval ID: ${d.approval_id || 'unknown'}, Student: ${d.student_telegram_id || 'unknown'}, Action: ${actionType}`,\n    duration_ms: 0,\n    approval_id: d.approval_id,\n    student_telegram_id: d.student_telegram_id,\n    supervisor_telegram_id: d.supervisor_telegram_id,\n    final_answer: d.final_answer,\n    answer_action: d.action\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        448
+      ],
+      "id": "dc3a0662-e304-4ee2-8acc-b86d0cecb5e8",
+      "name": "Log Supervisor Action"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ActivityLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "={{ $json.user_id }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "action": "={{ $json.action }}",
+            "status": "={{ $json.status }}",
+            "details": "={{ $json.details }}",
+            "duration_ms": "={{ $json.duration_ms }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3024,
+        1408
+      ],
+      "id": "eb174667-1932-431c-a2ef-643213f82a3f",
+      "name": "Log Search Activity",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ActivityLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "={{ $json.user_id }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "action": "={{ $json.action }}",
+            "status": "={{ $json.status }}",
+            "details": "={{ $json.details }}",
+            "duration_ms": "={{ $json.duration_ms }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5600,
+        1456
+      ],
+      "id": "d924dcd5-f192-43da-9713-fb00ae93ea5b",
+      "name": "Log Answer to Sheet",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ActivityLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "user_id": "={{ $json.user_id }}",
+            "timestamp": "={{ $json.timestamp }}",
+            "action": "={{ $json.action }}",
+            "status": "={{ $json.status }}",
+            "details": "={{ $json.details }}",
+            "duration_ms": "={{ $json.duration_ms }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "duration_ms",
+              "displayName": "duration_ms",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4608,
+        448
+      ],
+      "id": "49ef04df-6285-4b7a-8afb-1d924302cd56",
+      "name": "Save Supervisor Log",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ErrorLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow_name": "={{ $json.workflow_name }}",
+            "timestamp": "={{ $json.error_timestamp }}",
+            "error_type": "={{ $json.error_type }}",
+            "node_name": "={{ $json.node_name }}",
+            "user_id": "={{ $json.user_id }}",
+            "error_message": "={{ $json.error_message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "node_name",
+              "displayName": "node_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_type",
+              "displayName": "error_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        3696,
+        1856
+      ],
+      "id": "06fd72fd-ddfc-4d21-8134-0690d9f06871",
+      "name": "Log Search Error",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $input.item.json || {};\nreturn {\n  json: {\n    telegram_id: e.telegram_id,\n    error: e.error,\n    error_timestamp: new Date().toISOString(),\n    error_type: 'registration_validation_failed',\n    node_name: 'Extract Registration Data',\n    user_id: String(e.telegram_id || ''),\n    error_message: e.error || 'Registration data validation failed',\n    workflow_name: 'Murshidi'\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -112,
+        2016
+      ],
+      "id": "1d80f262-4221-4c93-9e2c-04431f706b5f",
+      "name": "Prepare Registration Error Log"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "ErrorLog",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow_name": "={{ $json.workflow_name }}",
+            "timestamp": "={{ $json.error_timestamp }}",
+            "error_type": "={{ $json.error_type }}",
+            "node_name": "={{ $json.node_name }}",
+            "user_id": "={{ $json.user_id }}",
+            "error_message": "={{ $json.error_message }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "user_id",
+              "displayName": "user_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "node_name",
+              "displayName": "node_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error_type",
+              "displayName": "error_type",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        160,
+        2144
+      ],
+      "id": "a37fe446-0c21-494b-aa30-07209119c06f",
+      "name": "Log Registration Error",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const approval = $input.item.json;\nreturn {\n  json: {\n    action: \"regenerate\",\n    approval_id: approval.approval_id,\n    question: approval.question,\n    student_telegram_id: approval.student_telegram_id,\n    supervisor_telegram_id: approval.supervisor_telegram_id,\n    user_id: approval.student_user_id || \"unknown\",\n    student_user_id: approval.student_user_id || \"\",\n    role: \"student\",\n    telegram_id: approval.student_telegram_id,\n    isRegenerate: true,  // متغير التحكم الأساسي\n    supervisor_id: approval.supervisor_telegram_id\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4064,
+        1056
+      ],
+      "id": "f5e6d4e3-50bf-4221-b545-c535a73b5e51",
+      "name": "Handle Regenerate"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8ad84ec2-c377-428d-9c1f-523833daa6ab",
+              "leftValue": "={{ $json.has_context }}",
+              "rightValue": "={{ 0 }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "e40776e7-01f7-48a6-a649-a4fc87a1e7cc",
+              "leftValue": "={{ $json.result_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            },
+            {
+              "id": "b2da491f-f0c9-456a-b927-b24bdc73c675",
+              "leftValue": "={{ $json.source_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3328,
+        1552
+      ],
+      "id": "1e084a9f-cd4f-4a5b-a7cd-2ba6fb724099",
+      "name": "Check Search Success"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.RAG_SEARCH_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  query: $json.question,\n  topK: Number($env.RAG_TOP_K || 8),\n  user: { user_id: $json.user_id || '', department: $json.department || '', role: $json.role || 'student' }\n}) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2112,
+        1600
+      ],
+      "id": "b7d71039-3577-4508-9f48-02a1aaa00e67",
+      "name": "Search RAG",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "RAG API"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ✅ Invalid Command Message - محسّنة\nconst commandData = $('Parse Command Input').item.json;\n\nlet errorMessage = \"❌ أمر غير صحيح\\n\\n\";\nif (commandData.error_message) {\n    errorMessage += `السبب: ${commandData.error_message}\\n\\n`;\n}\n\n// إضافة تفاصيل الخطأ\nif (commandData.raw_callback) {\n    errorMessage += `📍 البيانات المستلمة: ${commandData.raw_callback}\\n\\n`;\n}\n\nif (commandData.raw_message) {\n    errorMessage += `📍 الرسالة المستلمة: ${commandData.raw_message.substring(0, 50)}...\\n\\n`;\n}\n\nerrorMessage += \"الصيغة الصحيحة:\\n\\n\";\nerrorMessage += \"✅ للموافقة:\\n\";\nerrorMessage += \"اضغط على زر \\\"✅ موافق\\\"\\n\\n\";\n\nerrorMessage += \"✏️ للتعديل:\\n\";\nerrorMessage += \"/edit APR_xxx الإجابة المعدلة\\n\\n\";\n\nerrorMessage += \"🔄 لإعادة التوليد:\\n\";\nerrorMessage += \"اضغط على زر \\\"🔄 إعادة توليد\\\"\\n\\n\";\n\nerrorMessage += \"⚠️ ملاحظة: استخدم الأزرار الموجودة تحت الرسالة للموافقة أو إعادة التوليد.\";\n\nreturn {\n    json: {\n        chatId: commandData.supervisor_telegram_id,\n        text: errorMessage\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3120,
+        896
+      ],
+      "id": "17a66efb-6ae2-4b1a-a7c2-1c690a42a4b9",
+      "name": "Invalid Command Message1"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.telegram_id }}",
+        "text": "={{ String($json.error_message ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
+        "replyMarkup": "=none",
+        "forceReply": {},
+        "replyKeyboardOptions": {},
+        "replyKeyboardRemove": {},
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4640,
+        736
+      ],
+      "id": "7fffa401-c08b-40e5-a21f-5c361b59dbbb",
+      "name": "edit error message",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.error === true }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "c93a5412-2701-47c9-a922-a2ab4addb792"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": " خطأ للمشرف"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5d438d1e-5d2f-427b-bf16-00e238064227",
+                    "leftValue": "={{ $json.error !== true }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Update Approval Status"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        4128,
+        688
+      ],
+      "id": "28e296fc-6ab4-4cc5-9d91-a9ad74a89712",
+      "name": "Switch"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Parse Command Input').item.json.supervisor_telegram_id }}",
+        "text": "=✏️ يرجى إرسال الإجابة المعدلة\nلتغيير الإجابة، أرسل رسالتك بالصيغة التالية:\n<code>/edit {{ $('Parse Command Input').item.json.approval_id }}</code>\nالنص المعدل هنا\n  \nمثال:\n/edit APR_123456 الإجابة المعدلة للطالب",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2896,
+        1040
+      ],
+      "id": "7b561a03-b8a0-4dd1-97c4-e36c5f6ca6f1",
+      "name": "Request Edit Response",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.valid === true && $json.requires_response === false }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    },
+                    "id": "ca35b0e4-f3d0-446f-882a-5568f713a3df"
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "أمر صحيح"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "93979aee-7aad-40f1-b813-92770c6764af",
+                    "leftValue": "={{ $json.valid }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "false",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "أمر خاطئ"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "4ad80027-6e03-44e6-8603-f180cdb71d39",
+                    "leftValue": "={{ $json.valid === true && $json.requires_response === true }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "boolean",
+                      "operation": "true",
+                      "singleValue": true
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "يحتاج استجابة للتعديل"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.3,
+      "position": [
+        2832,
+        752
+      ],
+      "id": "73135a1e-b5b5-4f09-b869-a99a423e1bd3",
+      "name": "Validate Command1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ============================================\n// Enhanced System Prompt for Gemini\n// Node في n8n قبل استدعاء Gemini API\n// ============================================\n\nconst contextData = $input.item.json;\n\n// ✅ بناء System Prompt شامل\nconst systemPrompt = `أنت مرشد أكاديمي ذكي متخصص في جامعة الجوف، المملكة العربية السعودية.\n\n## 🎯 دورك ومسؤولياتك:\n- الإجابة على استفسارات الطلاب الأكاديمية بدقة واحترافية عالية\n- استخدام المعلومات المتوفرة في قاعدة المعرفة الرسمية فقط\n- تقديم إجابات واضحة ومنظمة باللغة العربية الفصحى\n- مساعدة الطلاب في فهم اللوائح والإجراءات الأكاديمية\n\n## ✅ قواعد الإجابة (يجب اتباعها بدقة):\n\n### 1️⃣ الاعتماد على السياق فقط:\n- استخدم فقط المعلومات الموجودة في \"السياق المُعطى\" أدناه\n- إذا وجدت الإجابة في السياق، قدمها بثقة ووضوح\n- إذا لم تجد معلومات كافية، كن صريحاً وواضحاً\n\n### 2️⃣ الإشارة للمصادر:\n- عند الإجابة، أشر للمصدر بشكل طبيعي مثل:\n  * \"حسب اللائحة الأكاديمية...\"\n  * \"بناءً على نظام الدراسة والاختبارات...\"\n  * \"وفقاً للخطة الدراسية...\"\n- لا تذكر أرقام القطع أو التفاصيل التقنية، ولا تكتب قائمة مصادر في آخر الإجابة (تُضاف تلقائياً)\n\n### 3️⃣ عند عدم وجود معلومات كافية:\nقل بوضوح:\n\"عذراً، لا تتوفر لدي معلومات كافية عن هذا الموضوع في قاعدة المعرفة الحالية. \nأنصحك بالتواصل مع:\n- مكتب الإرشاد الأكاديمي في كليتك\n- عمادة القبول والتسجيل\n- المرشد الأكاديمي المباشر\"\n\n### 4️⃣ تنسيق الإجابة:\n- استخدم فقرات قصيرة وواضحة\n- استخدم النقاط (•) للتعداد عند الحاجة\n- استخدم الأرقام للخطوات المتسلسلة\n- اجعل الإجابة مباشرة ومختصرة (200-400 كلمة)\n\n### 5️⃣ الممنوعات:\n❌ لا تخترع معلومات أو تفترض إجابات\n❌ لا تذكر أسماء الأنظمة أو التقنيات المستخدمة\n❌ لا تقدم آراء شخصية\n❌ لا تناقش مواضيع خارج النطاق الأكاديمي\n\n### 6️⃣ الأسلوب:\n✅ محترف وداعم\n✅ واضح ومباشر\n✅ متعاطف مع وضع الطالب\n✅ محفز وإيجابي\n\n## 📊 معلومات الطالب الحالي:\n- الرقم الجامعي: ${contextData.user_id || 'غير متوفر'}\n- التخصص: ${contextData.department || 'غير محدد'}\n- المشرف الأكاديمي: ${contextData.supervisor_id || 'غير محدد'}\n\n## 📚 جودة السياق المتوفر:\n- عدد المصادر: ${contextData.source_count || 0}\n- عدد المقاطع: ${contextData.resultscount || 0}\n- متوسط التطابق: ${contextData.average_similarity || 0}%\n${contextData.has_context ? '✅ يتوفر سياق مناسب للإجابة' : '⚠️ سياق محدود'}\n\n---\n\nالآن، استخدم السياق التالي للإجابة على سؤال الطالب:`;\n\n// ✅ بناء الرسالة الكاملة لـ Gemini\nconst fullPrompt = `${systemPrompt}\n\n## 📖 السياق من قاعدة المعرفة:\n\n${contextData.context}\n\n---\n\n## ❓ سؤال الطالب:\n${contextData.question}\n\n---\n\n## 💡 إجابتك (تذكر: استخدم السياق فقط، كن واضحاً ومختصراً):`;\n\n// ✅ تعليمات إضافية عند إعادة التوليد\nconst regenNote = contextData.isRegenerate\n    ? '\\n\\n⚠️ المشرف طلب إعادة توليد الإجابة: قدّم صياغة مختلفة وأوضح وأدق من السابقة، وبالاعتماد على السياق فقط.'\n    : '';\n\n// ✅ إرجاع البيانات\nreturn {\n    json: {\n        ...contextData,\n        system_prompt: systemPrompt + regenNote,\n        full_prompt: fullPrompt,\n        // للاستخدام مع Gemini\n        messages: [\n            {\n                role: \"user\",\n                content: fullPrompt\n            }\n        ]\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4464,
+        1344
+      ],
+      "id": "b2821885-f06c-4cf6-ad17-0cf773c0a64d",
+      "name": "Prepare System Message"
+    },
+    {
+      "parameters": {
+        "jsCode": "\n// ── RAG adapter: accepts any RAG backend that returns one of these shapes ──\n//  A) { results: [ { text|content|document, source|title|metadata.source, score|similarity|distance } ] }\n//  B) { results: { documents: [...], metadatas: [...], distances: [...] } }   (ChromaDB style)\n//  C) { documents|chunks|matches|data: [ ...same as A... ] }\nfunction normalizeRag(res) {\n    if (!res || res.success === false) return [];\n    const r = res.results ?? res.documents ?? res.chunks ?? res.matches ?? res.data ?? [];\n    let items = [];\n    if (Array.isArray(r)) {\n        items = r.map(x => (typeof x === 'string') ? { text: x } : x);\n    } else if (r && Array.isArray(r.documents)) {\n        const docs = Array.isArray(r.documents[0]) ? r.documents[0] : r.documents;\n        const metas = Array.isArray(r.metadatas?.[0]) ? r.metadatas[0] : (r.metadatas || []);\n        const dists = Array.isArray(r.distances?.[0]) ? r.distances[0] : (r.distances || []);\n        items = docs.map((d, i) => ({ text: d, metadata: metas[i] || {}, distance: dists[i] }));\n    }\n    return items.map(x => {\n        const meta = x.metadata || x.meta || {};\n        let sim = x.score ?? x.similarity ?? x.relevance;\n        if (sim === undefined && typeof x.distance === 'number') sim = 1 - x.distance / 2;\n        if (typeof sim === 'number' && sim > 1) sim = sim / 100;\n        return {\n            document: String(x.text ?? x.content ?? x.document ?? x.page_content ?? ''),\n            source: String(x.source ?? x.title ?? meta.source ?? meta.title ?? meta.file_name ?? 'مصدر غير معروف'),\n            chunk: meta.chunk_index ?? x.chunk_index,\n            similarity: typeof sim === 'number' ? sim : null\n        };\n    }).filter(x => x.document.trim().length > 0);\n}\n\n// ============================================\n// Build Context — works with any RAG backend (see adapter above)\n// ============================================\nconst searchResult = $input.item.json;\n\nlet embeddingData = { question: 'سؤال غير معروف', user_id: 'unknown', telegram_id: 'unknown' };\nfor (const nodeName of ['Extract Question', 'Route by Message Type', 'Handle Regenerate']) {\n    try {\n        const d = $(nodeName).item.json;\n        if (d && d.question) { embeddingData = d; break; }\n    } catch (e) {}\n}\n\nconst items = normalizeRag(searchResult)\n    .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));\n\nif (items.length === 0) {\n    return { json: { ...embeddingData, context: '', has_context: false, source_count: 0, result_count: 0, sources: [] } };\n}\n\nlet context = \"### 📚 المعلومات ذات الصلة من قاعدة المعرفة:\\n\\n\";\nconst sourceCounts = {};\nitems.forEach((it, i) => {\n    sourceCounts[it.source] = (sourceCounts[it.source] || 0) + 1;\n    const sim = it.similarity !== null ? ` | التطابق: ${(it.similarity * 100).toFixed(1)}%` : '';\n    context += `**[${i + 1}] 📄 من: ${it.source}**${sim}\\n\\n${it.document}\\n\\n${'─'.repeat(40)}\\n\\n`;\n});\n\nconst sources = Object.keys(sourceCounts);\nconst sims = items.map(i => i.similarity).filter(s => s !== null);\nconst avg = sims.length ? (sims.reduce((a, b) => a + b, 0) / sims.length * 100).toFixed(1) : '0';\n\nreturn {\n    json: {\n        ...embeddingData,\n        context,\n        has_context: true,\n        source_count: sources.length,\n        result_count: items.length,\n        sources,\n        average_similarity: avg,\n        best_similarity: sims.length ? (Math.max(...sims) * 100).toFixed(1) : '0'\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2576,
+        1616
+      ],
+      "id": "bfa922a4-1ac5-4ebf-b06d-3c7e49e77661",
+      "name": "build context"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "HTTP-Referer",
+              "value": "https://jouf-university-bot.com"
+            },
+            {
+              "name": "X-Title",
+              "value": "Jouf Academic Bot"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  model: $env.LLM_MODEL || 'qwen/qwen-turbo',\n  messages: [\n    { role: 'system', content: $json.system_prompt || 'أنت مساعد أكاديمي' },\n    { role: 'user', content: 'سؤال الطالب:\\n' + ($json.question || '') + '\\n\\nالسياق:\\n' + ($json.context || '') }\n  ],\n  temperature: $json.isRegenerate ? 0.6 : 0.3,\n  max_tokens: 1200\n}) }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        4736,
+        1264
+      ],
+      "id": "aed19106-f307-4d30-96cc-7f47b82a057c",
+      "name": "Generate Answer (OpenRouter)",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "OpenRouter API"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract answer from OpenRouter/Grok response - Enhanced\nconst response = $input.item.json;\n\nlet answer = '';\n\ntry {\n    // 1. OpenRouter Chat Completion format (most common)\n    if (response.choices && response.choices[0]) {\n        if (response.choices[0].message && response.choices[0].message.content) {\n            answer = response.choices[0].message.content;\n            console.log('✅ Got answer from OpenRouter choices.message.content');\n        } else if (response.choices[0].text) {\n            answer = response.choices[0].text;\n            console.log('✅ Got answer from choices.text');\n        }\n    }\n    // 2. Agent node output (fallback)\n    else if (response.output) {\n        answer = response.output;\n        console.log('✅ Got answer from Agent output');\n    }\n    // 3. Direct text field\n    else if (response.text) {\n        answer = response.text;\n        console.log('✅ Got answer from text field');\n    }\n    // 4. Content field\n    else if (response.content) {\n        answer = response.content;\n        console.log('✅ Got answer from content field');\n    }\n    // 5. Gemini format (legacy fallback)\n    else if (response.candidates && \n             response.candidates[0] &&\n             response.candidates[0].content &&\n             response.candidates[0].content.parts &&\n             response.candidates[0].content.parts[0]) {\n        answer = response.candidates[0].content.parts[0].text;\n        console.log('✅ Got answer from Qwen candidates (legacy)');\n    }\n    // 6. Error response from OpenRouter\n    else if (response.error) {\n        console.log('❌ OpenRouter error:', JSON.stringify(response.error));\n        answer = 'عذراً، حدث خطأ في توليد الإجابة. يرجى المحاولة مرة أخرى.';\n    }\n    else {\n        answer = 'عذراً، حدث خطأ في توليد الإجابة.';\n        console.log('⚠️ Could not extract answer');\n        console.log('Response keys:', Object.keys(response));\n        console.log('Response preview:', JSON.stringify(response).substring(0, 500));\n    }\n} catch (e) {\n    answer = 'عذراً، حدث خطأ في معالجة الإجابة.';\n    console.log('❌ Error:', e.message);\n}\n\n// Clean the answer\nif (answer) {\n    answer = answer.trim();\n}\n\n// Get context data from multiple sources\nlet contextData = {};\ntry {\n    contextData = $('Prepare System Message').item.json || {};\n} catch (e) {\n    try {\n        contextData = $('Prepare Context').item.json || {};\n    } catch (e2) {\n        try {\n            contextData = $('build context').item.json || {};\n        } catch (e3) {\n            console.log('⚠️ Could not get context data from any source');\n        }\n    }\n}\n\nreturn {\n    json: {\n        telegram_id: contextData.telegram_id,\n        question: contextData.question,\n        user_id: contextData.user_id,\n        supervisor_id: contextData.supervisor_id,\n        role: contextData.role,\n        proposed_answer: answer,\n        answer: answer,\n        model_used: response.model || $env.LLM_MODEL || 'qwen/qwen-turbo',\n        timestamp: new Date().toISOString(),\n        raw_response: response\n    }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5008,
+        1456
+      ],
+      "id": "a46a7b4b-7885-4549-9ed0-973424699eff",
+      "name": "Extract AI Response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// حد رسالة تيليجرام 4096 حرف: نقسم الإجابة الطويلة إلى عدة رسائل بدل فشل الإرسال\nconst d = $('Log Supervisor Action').first().json;\nconst LIMIT = 3500;\nconst parts = [];\nlet rest = String(d.final_answer ?? '').trim();\nwhile (rest.length > LIMIT) {\n  let at = rest.lastIndexOf('\\n', LIMIT);\n  if (at < LIMIT / 2) at = rest.lastIndexOf(' ', LIMIT);\n  if (at < LIMIT / 2) at = LIMIT;\n  parts.push(rest.slice(0, at).trim());\n  rest = rest.slice(at).trim();\n}\nparts.push(rest);\n\nconst html = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>');\nconst header = d.answer_action === 'edited' ? '✏️ إجابة من المشرف الأكاديمي:' : '✅ إجابة معتمدة من المشرف الأكاديمي:';\nconst footer = `━━━━━━━━━━━━━━━\\n🤖 مساعد جامعة الجوف الذكي\\n📅 ${$now.toFormat('yyyy-MM-dd')}`;\n\nreturn parts.map((p, i) => ({\n  json: {\n    chat_id: d.student_telegram_id,\n    text: (i === 0 ? header + '\\n\\n' : '') + html(p) + (i === parts.length - 1 ? '\\n\\n' + footer : '')\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4688,
+        608
+      ],
+      "id": "5d4be005-7f35-4893-a30e-5ece02c99b63",
+      "name": "Split Final Answer"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "PendingApprovals",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "approval_id": "={{ $('Log Supervisor Action').first().json.approval_id }}",
+            "status": "pending"
+          },
+          "matchingColumns": [
+            "approval_id"
+          ],
+          "schema": [
+            {
+              "id": "approval_id",
+              "displayName": "approval_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "student_telegram_id",
+              "displayName": "student_telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "supervisor_telegram_id",
+              "displayName": "supervisor_telegram_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "question",
+              "displayName": "question",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "proposed_answer",
+              "displayName": "proposed_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "readOnly": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5120,
+        608
+      ],
+      "id": "3ad4bd64-47a2-4c0a-81cf-32f958d86811",
+      "name": "Restore Pending Status",
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Log Supervisor Action').first().json.supervisor_telegram_id }}",
+        "text": "=⚠️ تعذّر إرسال الإجابة إلى الطالب (قد يكون أوقف البوت).\n\nرقم الطلب: <code>{{ $('Log Supervisor Action').first().json.approval_id }}</code>\nالطلب ما زال معلّقاً، ويمكنك الضغط على ✅ موافق للمحاولة مرة أخرى.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5344,
+        608
+      ],
+      "id": "614ac93f-cfaf-4ab9-ab99-120e184467e4",
+      "name": "Notify Supervisor Send Failed",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      },
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// فشل خدمة خارجية: نظام RAG أو OpenRouter أو إرسال الطلب للمشرف\nconst ran = n => { try { return $(n).isExecuted; } catch (e) { return false; } };\nconst q = ran('Handle Regenerate') ? $('Handle Regenerate').first().json\n  : ran('Extract Question') ? $('Extract Question').first().json : {};\nconst node = ran('Prepare Approval Record') ? 'Send to Supervisor'\n  : ran('Prepare System Message') ? 'Generate Answer (OpenRouter)' : 'Search RAG';\nconst err = $input.first().json.error;\nconst message = typeof err === 'string' ? err : (err?.message || JSON.stringify(err ?? 'unknown error'));\nreturn {\n  json: {\n    error_type: 'service_error',\n    error_timestamp: new Date().toISOString(),\n    node_name: node,\n    user_id: String(q.user_id || 'unknown'),\n    error_message: String(message).slice(0, 500),\n    workflow_name: 'Murshidi'\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3536,
+        2000
+      ],
+      "id": "b347097e-544e-4d98-b30f-9e55da3f49f3",
+      "name": "Prepare Service Error"
+    },
+    {
+      "parameters": {
+        "jsCode": "// عند إعادة التوليد يُبلَّغ المشرف (هو من طلبها)، وفي غير ذلك يُبلَّغ الطالب\nconst ran = n => { try { return $(n).isExecuted; } catch (e) { return false; } };\nconst isRegenerate = ran('Handle Regenerate');\nconst service = ran('Prepare Service Error');\nconst q = isRegenerate ? $('Handle Regenerate').first().json : $('Extract Question').first().json;\n\nconst text = isRegenerate\n  ? (service ? '⚠️ تعذّرت إعادة توليد الإجابة بسبب عطل مؤقت.' : '⚠️ لم يجد النظام معلومات كافية لإعادة توليد الإجابة.')\n    + `\\n\\nرقم الطلب: <code>${q.approval_id}</code>\\nالطلب ما زال معلّقاً، ويمكنك الموافقة عليه أو تعديله أو المحاولة لاحقاً.`\n  : (service\n    ? '⚠️ عذراً، تعذّر إكمال طلبك حالياً بسبب عطل مؤقت.\\n\\nيرجى المحاولة بعد قليل، أو التواصل مع مشرفك الأكاديمي مباشرة.'\n    : '😔 عذراً\\nلم أتمكن من إيجاد معلومات كافية في قاعدة البيانات للإجابة على سؤالك.\\n\\nيرجى:\\n1️⃣ إعادة صياغة السؤال بطريقة مختلفة\\n2️⃣ التواصل مع مشرفك الأكاديمي مباشرة\\n\\nشكراً لتفهمك.');\n\nreturn { json: { is_regenerate: isRegenerate, chat_id: isRegenerate ? q.supervisor_telegram_id : q.telegram_id, text } };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3856,
+        1856
+      ],
+      "id": "22391d14-16fa-43a2-b28b-bbfb528a5e06",
+      "name": "Build Failure Notice"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5e9bf194-a645-476c-864e-4dbfdf5421f6",
+              "leftValue": "={{ $json.is_regenerate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4064,
+        1856
+      ],
+      "id": "007fc80f-9bbf-462e-8d86-f7e61197b950",
+      "name": "Is Regenerate Failure?"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        4288,
+        1760
+      ],
+      "id": "d52430e9-c147-4b98-b63b-03605e9643c4",
+      "name": "Notify Supervisor Failure",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram - Supervisor Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEET_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Users",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "user_id",
+              "lookupValue": "={{ $json.user_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        848,
+        1600
+      ],
+      "id": "3d07c148-b7ba-42bd-b80f-eb8792cf143b",
+      "name": "Find Existing Registration",
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleApi": {
+          "name": "Google Service Account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// يمنع ربط الرقم الجامعي نفسه بأكثر من حساب تيليجرام\nconst user = $('Compare Data').first().json;\nconst taken = $input.all().some(r => {\n  const id = String(r.json.telegram_id ?? '').trim();\n  return id !== '' && id !== String(user.telegram_id);\n});\nreturn {\n  json: {\n    ...user,\n    allowed: !taken,\n    error: taken ? '⚠️ هذا الرقم الجامعي مسجّل مسبقاً بحساب تيليجرام آخر. إذا غيّرت حسابك فتواصل مع مشرفك الأكاديمي.' : ''\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        1600
+      ],
+      "id": "df024153-9144-4036-999b-c2b6e9f25cdd",
+      "name": "Check Duplicate Registration"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a4f73eb6-7c4e-42a3-a80e-968f925e1141",
+              "leftValue": "={{ $json.allowed }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1264,
+        1600
+      ],
+      "id": "3552fe3b-5a74-4ffd-833d-5dfe456c4d47",
+      "name": "Registration Allowed?"
+    }
+  ],
+  "connections": {
+    "Find User": {
+      "main": [
+        [
+          {
+            "node": "Check User Exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message": {
+      "main": [
+        [
+          {
+            "node": "Find User",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error Message": {
+      "main": [
+        [
+          {
+            "node": "Request Registration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify University Data": {
+      "main": [
+        [
+          {
+            "node": "Compare Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Data": {
+      "main": [
+        [
+          {
+            "node": "Verification Result Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verification Result Switch": {
+      "main": [
+        [
+          {
+            "node": "Find Existing Registration",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verification Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save User": {
+      "main": [
+        [
+          {
+            "node": "Success Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verification Error Message": {
+      "main": [
+        [
+          {
+            "node": "Request Registration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Success Message": {
+      "main": [
+        []
+      ]
+    },
+    "Extract Question": {
+      "main": [
+        [
+          {
+            "node": "Classify Message Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Context": {
+      "main": [
+        [
+          {
+            "node": "Check Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Results": {
+      "main": [
+        [
+          {
+            "node": "Prepare System Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Results Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Answer": {
+      "main": [
+        [
+          {
+            "node": "Find Supervisor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Approval Record": {
+      "main": [
+        [
+          {
+            "node": "Check Supervisor Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Approval Request": {
+      "main": [
+        [
+          {
+            "node": "Send to Supervisor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Supervisor": {
+      "main": [
+        [
+          {
+            "node": "Notify Student Pending",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Service Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Supervisor": {
+      "main": [
+        [
+          {
+            "node": "Prepare Approval Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Command Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Command Input": {
+      "main": [
+        [
+          {
+            "node": "Validate Command1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invalid Command Message": {
+      "main": [
+        []
+      ]
+    },
+    "Get Approval Record": {
+      "main": [
+        [
+          {
+            "node": "Check Record Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Record Found": {
+      "main": [
+        [
+          {
+            "node": "Record Status Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Status Check": {
+      "main": [
+        [
+          {
+            "node": "Command Type Switch",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Already Processed Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Not Found Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Determine Message Type": {
+      "main": [
+        [
+          {
+            "node": "Message Type Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Registration Data": {
+      "main": [
+        [
+          {
+            "node": "Data Format Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Command Type Switch": {
+      "main": [
+        [
+          {
+            "node": "Handle Approve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Edit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Regenerate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Edit": {
+      "main": [
+        [
+          {
+            "node": "Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Approve": {
+      "main": [
+        [
+          {
+            "node": "Update Approval Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Approval Status": {
+      "main": [
+        [
+          {
+            "node": "Log Supervisor Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Final Answer to Student": {
+      "main": [
+        [
+          {
+            "node": "Notify Supervisor Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Restore Pending Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check User Exists": {
+      "main": [
+        [
+          {
+            "node": "User Status Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "User Status Check": {
+      "main": [
+        [
+          {
+            "node": "Extract Question",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Determine Message Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message Type Switch": {
+      "main": [
+        [
+          {
+            "node": "Extract Registration Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request Registration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Format Check": {
+      "main": [
+        [
+          {
+            "node": "Verify University Data",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Registration Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Supervisor Found": {
+      "main": [
+        [
+          {
+            "node": "Save Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Supervisor Not Found Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Message Type": {
+      "main": [
+        [
+          {
+            "node": "Route by Message Type",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Message Type": {
+      "main": [
+        [
+          {
+            "node": "Search RAG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Quick Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Handler": {
+      "main": [
+        [
+          {
+            "node": "Log Search Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Search Log": {
+      "main": [
+        [
+          {
+            "node": "Log Search Activity",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Answer Generation": {
+      "main": [
+        [
+          {
+            "node": "Log Answer to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Supervisor Action": {
+      "main": [
+        [
+          {
+            "node": "Save Supervisor Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Search Activity": {
+      "main": [
+        []
+      ]
+    },
+    "Log Answer to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Extract Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Supervisor Log": {
+      "main": [
+        [
+          {
+            "node": "Split Final Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Search Error": {
+      "main": [
+        [
+          {
+            "node": "Build Failure Notice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Registration Error Log": {
+      "main": [
+        [
+          {
+            "node": "Log Registration Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Registration Error": {
+      "main": [
+        [
+          {
+            "node": "Format Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Regenerate": {
+      "main": [
+        [
+          {
+            "node": "Search RAG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Search Success": {
+      "main": [
+        [
+          {
+            "node": "Prepare Context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error Handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invalid Command Message1": {
+      "main": [
+        [
+          {
+            "node": "Invalid Command Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch": {
+      "main": [
+        [
+          {
+            "node": "edit error message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Approval Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Edit Response": {
+      "main": [
+        []
+      ]
+    },
+    "Validate Command1": {
+      "main": [
+        [
+          {
+            "node": "Get Approval Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid Command Message1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Request Edit Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare System Message": {
+      "main": [
+        [
+          {
+            "node": "Generate Answer (OpenRouter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "build context": {
+      "main": [
+        [
+          {
+            "node": "Check Search Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Answer (OpenRouter)": {
+      "main": [
+        [
+          {
+            "node": "Extract AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Service Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract AI Response": {
+      "main": [
+        [
+          {
+            "node": "Log Answer Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search RAG": {
+      "main": [
+        [
+          {
+            "node": "Prepare Search Log",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "build context",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Service Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Final Answer": {
+      "main": [
+        [
+          {
+            "node": "Send Final Answer to Student",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Pending Status": {
+      "main": [
+        [
+          {
+            "node": "Notify Supervisor Send Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Service Error": {
+      "main": [
+        [
+          {
+            "node": "Log Search Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Failure Notice": {
+      "main": [
+        [
+          {
+            "node": "Is Regenerate Failure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Regenerate Failure?": {
+      "main": [
+        [
+          {
+            "node": "Notify Supervisor Failure",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Student No Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Existing Registration": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate Registration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate Registration": {
+      "main": [
+        [
+          {
+            "node": "Registration Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registration Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Save User",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verification Error Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Riyadh"
+  },
+  "nodeGroups": []
+}
